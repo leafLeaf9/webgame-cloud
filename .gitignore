@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+work/
+.env
+.env.*
+!.env.example
+*.pcap
+*.pcapng
+*.log
+coverage/
+.DS_Store

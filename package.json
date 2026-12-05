@@ -1,0 +1,26 @@
+{
+  "name": "tianshu-cloud",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "天书奇谈轻量网页管理工具：登录、背包与物品邮寄",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node --watch server/index.js",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check server/index.js && node --check server/game/session.js && node --check server/game/mail.js",
+    "verify:live": "node scripts/verify-live.js"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "vue": "^3.5.26"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.2",
+    "vite": "^7.3.0"
+  }
+}
