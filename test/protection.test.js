@@ -59,3 +59,19 @@ test('未填写二级密码时保持锁定；验证中退出不恢复为在线',
     s.dispose();
   }
 });
+
+test('服务器明确返回未设置保护密码时视为无需解锁', async () => {
+  const s = new GameSession({ registry: {} });
+  s.state = 'online'; s.loadItemDetails = async () => {};
+  let operationCount = 0;
+  s.send = () => {
+    operationCount++;
+    queueMicrotask(() => s.handle(41, new Writer().i32(0).string('你还没有设定保护密码.').build()));
+  };
+  try {
+    await s.unlockProtection('');
+    assert.equal(operationCount, 1);
+    assert.equal(s.protection.status, 'unlocked');
+    assert.match(s.protection.message, /未设置/);
+  } finally { s.dispose(); }
+});

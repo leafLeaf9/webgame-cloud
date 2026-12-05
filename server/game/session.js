@@ -239,15 +239,34 @@ export class GameSession extends EventEmitter {
     try {
       const query = this.waitFor('protection', () => true, 8000);
       let code;
+      let noProtectionListener;
+      let noProtectionFound = false;
       try {
         this.send(181, new Writer().i32(961).string('').string('').string(''));
-        code = await query.promise;
+        // 没有设置保护密码时，官方服务器返回系统文字而不回 S975。
+        const noProtection = new Promise(resolve => {
+          noProtectionListener = message => {
+            if (/没有设定保护密码|没有设置保护密码|未设置保护密码/.test(message)) {
+              noProtectionFound = true;
+              resolve('-1');
+            }
+          };
+          this.on('system-message', noProtectionListener);
+        });
+        code = await Promise.race([query.promise, noProtection]);
       } catch (error) {
         query.cancel();
         throw error;
+      } finally {
+        query.cancel();
+        if (noProtectionListener) this.off('system-message', noProtectionListener);
       }
       if (code === '-1') {
-        this.protection = { status: 'unlocked', message: '服务器已确认解除保护' };
+        this.protection = {
+          status: 'unlocked',
+          message: noProtectionFound ? '角色未设置二级保护' : '服务器已确认解除保护',
+        };
+        if (noProtectionFound) this.log('info', '角色未设置二级保护，可以继续操作');
         this.update();
         return;
       }
