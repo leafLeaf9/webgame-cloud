@@ -22,7 +22,7 @@ export function planMail(items, requests) {
     candidates = candidates.filter(
       (i) =>
         i.protected === 0 &&
-        bindingState(i) === 'unbound' &&
+        bindingState(i) !== 'bound' &&
         !/不可交易|不可邮寄|不可寄送/.test(i.prop ?? ''),
     );
     const total = candidates.reduce((n, i) => n + i.count, 0);
@@ -32,7 +32,7 @@ export function planMail(items, requests) {
     // 优先取完整的大堆，减少附件格数；规划阶段只修改副本，不改真实背包。
     for (const item of candidates.sort((a, b) => b.count - a.count || a.index - b.index)) {
       if (!remaining) break;
-      const count = Math.min(item.count, remaining);
+      const count = Math.min(item.count, remaining, 9999);
       moves.push({
         index: item.index,
         templateId: item.templateId,
@@ -61,6 +61,7 @@ export class MailService {
   }
   validate(input) {
     const s = this.session;
+    if (s.batchRunning && !this.batchInternal) throw new Error('批量邮寄执行中，请等待或停止批量任务');
     if (s.state !== 'online' || !s.inventoryAt) throw new Error('请先登录角色并等待背包加载');
     if (s.protection.status !== 'unlocked') throw new Error('请先成功解锁二级保护，再执行邮寄');
     if (s.busy) throw new Error('已有邮寄任务执行中');
@@ -94,6 +95,8 @@ export class MailService {
       moves: payload.moves.map(({ instanceId, ...m }) => m),
       letters: Math.ceil(payload.moves.length / 6),
       attachments: payload.moves.length,
+      warning: payload.moves.some(m => bindingState(this.session.items.get(`1:${m.index}`)) === 'unknown')
+        ? '部分物品绑定状态未知，将由游戏服务器判断是否允许邮寄。' : '',
     };
   }
   start(input) {
@@ -118,9 +121,11 @@ export class MailService {
     this.session.busy = true;
     this.session.mailStatus = { id: order.id, status: order.status, detail: order.detail };
     this.session.update();
-    void this.execute(order, payload).catch((error) =>
+    const completion = this.execute(order, payload).catch((error) =>
       this.session.log('error', `任务处理异常：${error.message}`),
     );
+    // 完成信号仅供批量调度器等待，不进入接口或任务数据库。
+    Object.defineProperty(order, 'completion', { value: completion });
     return order;
   }
   save(order, status, detail) {
@@ -153,7 +158,7 @@ export class MailService {
             current.instanceId !== move.instanceId ||
             current.count < move.count ||
             current.protected !== 0 ||
-            bindingState(current) !== 'unbound'
+            bindingState(current) === 'bound'
           )
             throw new Error(`「${move.name}」位置或数量已变化，请重新规划`);
           const confirmation = s.waitFor(

@@ -1719,3 +1719,61 @@ textarea {
     max-height: 320px;
   }
 }
+
+/* 浅蓝工作台：导航、日志和内容统一用明亮底色。 */
+:root { background: #edf6ff; color: #233e59; --green: #2674bb; --border: #c8e0f4; --muted: #597790; --cream: #f5faff; }
+body, .workspace { background: #edf6ff; }
+.rail { background: linear-gradient(160deg, #d8ecff, #ecf7ff); border-right: 1px solid #bedbf1; color: #264f79; }
+.brand, .rail-link, .rail-label, .rail-bottom, .rail-bottom small { color: #356087; }
+.brand small, .rail-link span { color: #668bad; }
+.brand-mark { background: #3489d1; color: white; }
+.rail-link:hover { background: #cce5fa; color: #185b98; }
+.topbar, .card { background: #fff; border-color: #c9dff0; }
+.card { box-shadow: 0 4px 20px #3a79ae08; }
+.button.primary { background: #3185ca; border-color: #2576b7; color: #fff; }
+.button.primary:hover:not(:disabled) { background: #216eb0; }
+.button.secondary { background: #eff8ff; border-color: #bedaf0; color: #296293; }
+.section-number, .tag { background: #e5f2ff; color: #3c7db0; }
+.stat-row > div, .bag-grid, .inventory-toolbar { background: #f3f9ff; border-color: #c8def1; }
+.bag-slot { background: #eaf4ff; border-color: #c1dbef; }
+.bag-slot.occupied { background: #f7fbff; border-color: #9dbfdf; }
+.logs-card, .logs-card .section-title { background: #f6fbff; border-color: #c5def2; }
+.logs-card h2, .logs-card .check { color: #355e82; }
+.logs-card .tag, .logs-card .section-number { color: #3f77a4; background: #e0effd; }
+.log-panel { background: #eef7ff; border-color: #c4dff4; scrollbar-color: #a4c7e4 #eef7ff; }
+.log-entry { border-color: #d6e8f7; }
+.log-entry p { color: #37536e; }
+.log-entry time, .log-source, .log-footer, .empty-logs, .empty-logs p { color: #66829d; }
+.log-entry.success p { color: #176aaf; }
+.log-entry.warn p { color: #a76514; }
+.log-entry.error p { color: #bf3549; }
+.log-filters button { color: #527694; }
+.log-filters button.active { background: #d3eaff; color: #23679c; }
+.log-toolbar input { background: #fff; border-color: #bfd9ef; color: #3c607e; }
+.banner { position: sticky; top: 12px; z-index: 80; box-shadow: 0 4px 20px #234d7d22; }
+.connection-footer { flex-wrap: wrap; row-gap: 14px; }
+.operations-card { padding: 24px; margin-bottom: 22px; scroll-margin-top: 20px; }
+.operation-row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin: 14px 0; }
+.operation-row > select { flex: 1; min-width: 180px; }
+.operation-row .grow { flex: 1; min-width: 180px; }
+.operation-row > input { flex: 1; min-width: 120px; }
+.operation-row .button { white-space: nowrap; }
+.operation-row > label { max-width: 100%; }
+.file-button { position: relative; cursor: pointer; }
+.file-button input { display: none; }
+.preset-materials, .recipient-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 18px; }
+.preset-materials span, .recipient-chips span { padding: 7px 10px; border-radius: 5px; color: #315f85; background: #eaf5ff; }
+.recipient-chips { max-height: 180px; overflow: auto; }
+.preset-editor, .account-management, .batch-progress { padding: 16px; background: #f3f9ff; border: 1px solid #cee3f5; border-radius: 8px; margin: 14px 0; }
+.table-scroll { overflow: auto; margin: 16px 0; }
+.table-scroll table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 13px; }
+.table-scroll th { background: #e4f2ff; color: #34698e; text-align: left; }
+.table-scroll td, .table-scroll th { padding: 11px; border-bottom: 1px solid #dcebf7; }
+.table-scroll tr:nth-child(even) { background: #f6fbff; }
+.batch-results { max-height: 320px; }
+.inline-warning { background: #fff1ec; color: #a7412e; padding: 12px; border-radius: 6px; line-height: 1.7; }
+.inline-notice { background: #e9f5ff; color: #246c9c; padding: 12px; border-radius: 6px; }
+.direct-send { width: 100%; margin: 14px 0; min-height: 46px; font-weight: 600; }
+.global-error { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); z-index: 200; }
+.button.danger { background: #bf4258; color: white; border-color: #b2344b; }
+@media (max-width: 700px) { .operations-card { padding: 17px; } .operation-row .grow { width: 100%; } }

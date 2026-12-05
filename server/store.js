@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-/** SQLite 仅保存任务与状态，不保存游戏账号密码、token 或原始网络包。 */
+/** SQLite 保存任务与本机配置；账号库由 Settings 加密，token 与原始网络包不落盘。 */
 export class Store {
   constructor(directory) {
     mkdirSync(directory, { recursive: true });

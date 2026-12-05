@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import Operations from './Operations.vue';
 
 const state = ref({ state: 'disconnected', items: [], roles: [], lines: [], unlockedSlots: 0 });
 const logs = ref([]);
@@ -17,6 +18,8 @@ const credentials = ref({
   serverCode: 'n27',
   autoHighest: true,
   lineNumber: 1,
+  forceLogin: false,
+  rememberAccount: true,
 });
 const brokenIcons = ref(new Set());
 const chosenRole = ref('');
@@ -101,9 +104,9 @@ const mailPayload = () => ({
       templateId: r.templateId ? Number(r.templateId) : undefined,
     })),
 });
-async function api(url, body) {
+async function api(url, body, method) {
   const response = await fetch(`/api${url}`, {
-    method: body === undefined ? 'GET' : 'POST',
+    method: method || (body === undefined ? 'GET' : 'POST'),
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.value },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -172,6 +175,7 @@ async function prepareMail() {
 }
 async function sendMail() {
   if (posting.value) return;
+  if (!window.confirm(`确认向「${recipient.value}」发送当前列表物品？核对仅为辅助，服务器会验证附件。`)) return;
   posting.value = true;
   await action(async () => {
     await api('/mail/send', mailPayload());
@@ -310,6 +314,8 @@ onUnmounted(() => {
       <a href="#inventory" class="rail-link"><span>02</span> 角色背包</a>
       <a href="#mail" class="rail-link"><span>03</span> 自定义邮寄</a>
       <a href="#logs" class="rail-link"><span>04</span> 实时日志</a>
+      <a href="#batch" class="rail-link"><span>06</span> 活动批量邮寄</a>
+      <a href="#guild" class="rail-link"><span>07</span> 帮会成员</a>
       <div class="rail-bottom">
         <i :class="{ live: connected }"></i>{{ connected ? '本地服务已连接' : '正在连接本地服务'
         }}<small>单体部署 · 数据保存在本机</small>
@@ -330,7 +336,7 @@ onUnmounted(() => {
           ><i></i>{{ labels[state.state] || state.state }}</span
         >
       </div>
-      <div v-if="error" role="alert" class="banner error">
+      <div v-if="error" role="alert" class="banner error global-error">
         <strong>操作未完成</strong>{{ error
         }}<button @click="error = ''" aria-label="关闭错误">×</button>
       </div>
@@ -340,6 +346,9 @@ onUnmounted(() => {
 
       <div class="dashboard-grid">
         <div class="main-column">
+          <Operations mode="accounts" :api="api" :state="state" :credentials="credentials"
+            @select-account="value => { credentials = { ...credentials, ...value, id: undefined, forceLogin: false }; }"
+            @error="value => error = value" @notice="value => notice = value" />
           <section id="connection" class="card connection-card">
             <div class="section-title">
               <div>
@@ -382,7 +391,7 @@ onUnmounted(() => {
                   v-model="credentials.password"
                   type="password"
                   autocomplete="current-password"
-                  placeholder="密码仅用于本次登录"
+                  placeholder="输入游戏密码"
                   :disabled="state.state !== 'disconnected'"
                   @keyup.enter="canStartLogin && login()"
               /></label>
@@ -433,6 +442,8 @@ onUnmounted(() => {
               </button>
             </div>
             <div class="connection-footer">
+              <label class="check"><input v-model="credentials.forceLogin" type="checkbox" :disabled="state.state !== 'disconnected'" />强制登录（顶下其他连接）</label>
+              <label class="check"><input v-model="credentials.rememberAccount" type="checkbox" />登录成功后记入账号库</label>
               <label class="check"
                 ><input
                   v-model="credentials.autoHighest"
@@ -716,14 +727,12 @@ onUnmounted(() => {
                     {{ move.name }} <b>× {{ formatCount(move.count) }}</b>
                   </li>
                 </ul>
-                <button
-                  class="button primary"
-                  :disabled="posting || loading || state.busy"
-                  @click="sendMail"
-                >
-                  确认发送邮件</button
-                ><button class="text-button" @click="preview = null">取消</button>
+                <p v-if="preview.warning" class="inline-warning">{{ preview.warning }}</p>
+                <button class="text-button" @click="preview = null">收起核对结果</button>
               </div>
+              <p v-if="error" class="inline-warning" role="alert">{{ error }}</p>
+              <p v-if="notice" class="inline-notice" role="status">{{ notice }}</p>
+              <button class="button primary direct-send" :disabled="posting || loading || state.busy || !isOnline" @click="sendMail">发送邮件</button>
               <div class="history">
                 <div class="list-heading">
                   <span>最近任务</span><span class="muted">{{ orders.length }} 条</span>
@@ -752,6 +761,7 @@ onUnmounted(() => {
               </div>
             </section>
           </div>
+          <Operations mode="operations" :api="api" :state="state" :credentials="credentials" @error="value => error = value" @notice="value => notice = value" />
         </div>
         <aside class="activity-column">
           <section id="logs" class="card logs-card">

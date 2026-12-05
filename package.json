@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "express": "^5.2.1",
+    "fflate": "^0.8.3",
     "jpeg-js": "^0.4.4",
     "vue": "^3.5.26"
   },

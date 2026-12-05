@@ -113,6 +113,7 @@ export class GameSession extends EventEmitter {
       heartbeatCount: this.heartbeatCount,
       packetCount: this.packetCount,
       busy: this.busy,
+      batchRunning: Boolean(this.batchRunning),
       mailStatus: this.mailStatus,
     };
   }
@@ -156,8 +157,9 @@ export class GameSession extends EventEmitter {
     serverCode,
     autoHighest = true,
     lineNumber,
+    forceLogin = false,
   }) {
-    if (this.busy) throw new Error('邮寄任务执行或结果待确认期间不能更换账号');
+    if (this.busy || this.batchRunning) throw new Error('邮寄任务执行期间不能更换账号');
     if (!username?.trim() || !password) throw new Error('请填写账号和密码');
     if (lineNumber !== undefined && ![1, 2, 3, 4].includes(Number(lineNumber)))
       throw new Error('请选择一线至四线');
@@ -178,6 +180,7 @@ export class GameSession extends EventEmitter {
     this.lastHeartbeatAt = null;
     this.packetCount = 0;
     this.autoHighest = Boolean(autoHighest);
+    this.forceLogin = forceLogin === true;
     this.preferredLine = lineNumber === undefined ? null : Number(lineNumber);
     this.state = 'connecting';
     this.update();
@@ -195,7 +198,7 @@ export class GameSession extends EventEmitter {
       this.state = 'authenticating';
       this.phaseTimeout('登录服务器响应超时，请重新登录');
       transport.send(0, new Writer().string(username.trim()).string(password).build());
-      // 不把账号密码保存在会话、日志或数据库里，重连需重新提交凭据。
+      // 会话本身不保存密码；账号库由 HTTP 层在进入角色成功后独立加密保存。
       this.log('info', '已提交登录请求，等待服务器返回线路');
       this.update();
     } catch (error) {
@@ -396,7 +399,7 @@ export class GameSession extends EventEmitter {
       this.phaseTimeout('读取角色列表超时，请重新登录');
       transport.send(
         6,
-        new Writer().string(this.token).i32(0).i32(this.operation).string(signature).build(),
+        new Writer().string(this.token).i32(this.forceLogin ? 1 : 0).i32(this.operation).string(signature).build(),
       );
       this.token = '';
       this.log('info', '线路已连接，正在读取角色列表');
@@ -464,6 +467,18 @@ export class GameSession extends EventEmitter {
       case 1:
         this.log('success', '账号验证成功', 'server');
         break;
+      case 202: {
+        // 账号已有在线会话时，官方返回上次线路的快捷凭据，而非常规线路表。
+        this.token = r.string();
+        const line = { id: r.string(), name: r.string(), ip: r.string(), ports: r.string(), state: r.i32() };
+        r.end();
+        this.lines = [line];
+        this.state = 'lines';
+        this.log('warn', `账号已有游戏会话，服务器指定上次线路「${line.name}」；${this.forceLogin ? '正在强制登录接管连接' : '可勾选强制登录接管连接'}`);
+        this.update();
+        void this.chooseLine(line.id).catch(() => {});
+        break;
+      }
       case 200:
         this.token = r.string();
         this.log('info', '已取得本次登录凭据');
@@ -494,13 +509,19 @@ export class GameSession extends EventEmitter {
           compressed: command !== 33,
           compact: command === 223,
         });
+        const oldItems = new Map(this.items);
         if (command !== 223) this.items.clear();
         this.bags =
           command === 223
             ? [...new Map([...this.bags, ...inventory.bags].map((bag) => [bag.id, bag])).values()]
             : inventory.bags;
         for (const item of inventory.items) {
-          const previous = this.items.get(key(item));
+          const previous = oldItems.get(key(item));
+          // 空说明是协议省略，不应清除同一实例已经取得的绑定信息。
+          if (previous?.instanceId === item.instanceId) {
+            item.description ||= previous.description;
+            item.prop ||= previous.prop;
+          }
           // 批量增量省略保护字段；只有同一实例才可沿用旧值，未知状态不能默认可邮寄。
           if (command === 223 && previous?.instanceId === item.instanceId) {
             item.protected = previous.protected;
@@ -523,6 +544,11 @@ export class GameSession extends EventEmitter {
       case 36: {
         const item = parseItem(r);
         r.end();
+        const previous = [...this.items.values()].find(i => i.instanceId === item.instanceId);
+        if (previous) {
+          item.description ||= previous.description;
+          item.prop ||= previous.prop;
+        }
         this.items.set(key(item), item);
         this.inventoryAt = Date.now();
         this.emit('item', { kind: 'update', item });
@@ -619,6 +645,9 @@ export class GameSession extends EventEmitter {
         this.postage = r.i32();
         this.emit('postage', this.postage);
         this.update();
+        break;
+      case 2007:
+        this.emit('guild-packet', buffer);
         break;
       default:
         break; // 非核心玩法消息只计数，不累积原始包，防止长连接占用持续增长。

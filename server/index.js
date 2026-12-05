@@ -7,6 +7,9 @@ import { GameSession } from './game/session.js';
 import { MailService } from './game/mail.js';
 import { Store } from './store.js';
 import { Icons } from './icons.js';
+import { Settings } from './settings.js';
+import { GuildService } from './game/guild.js';
+import { BatchService, parseRecipients } from './game/batch.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function createApplication({
@@ -18,6 +21,17 @@ export function createApplication({
   const icons = new Icons(path.join(dataDirectory, 'icons'));
   const session = new GameSession({ registry, icons });
   const mail = new MailService(session, store);
+  const settings = new Settings(store, dataDirectory);
+  const guild = new GuildService(session);
+  const batch = new BatchService(session, mail, settings);
+  let pendingAccount = null;
+  session.on('disconnected', () => { pendingAccount = null; });
+  session.on('inventory', () => {
+    if (!pendingAccount) return;
+    try { settings.saveAccount(pendingAccount); }
+    catch (error) { session.log('error', `账号库保存失败：${error.message}`); }
+    pendingAccount = null;
+  });
   const accessKey = randomBytes(32).toString('hex');
   const clients = new Set();
   app.disable('x-powered-by');
@@ -60,6 +74,10 @@ export function createApplication({
       state: session.snapshot(),
       logs: session.logs,
       orders: store.list(),
+      accounts: settings.accounts(),
+      presets: settings.presets(),
+      guild: guild.snapshot(),
+      batch: batch.snapshot(),
     }),
   );
   app.get(
@@ -86,6 +104,7 @@ export function createApplication({
     '/api/login',
     safe(async (req, res) => {
       await session.login(req.body);
+      if (req.body.rememberAccount) pendingAccount = { ...req.body, id: undefined };
       res.json({ ok: true });
     }),
   );
@@ -106,7 +125,7 @@ export function createApplication({
   app.post(
     '/api/disconnect',
     safe(async (req, res) => {
-      if (session.busy) throw new Error('邮寄进行中，请等待结果后退出');
+      if (session.busy || session.batchRunning) throw new Error('邮寄进行中，请先停止批量任务并等待结果后退出');
       session.disconnect('已主动退出游戏连接');
       res.json({ ok: true });
     }),
@@ -119,6 +138,26 @@ export function createApplication({
     '/api/mail/send',
     safe(async (req, res) => res.json(mail.start(req.body))),
   );
+  app.get('/api/accounts', (req, res) => res.json(settings.accounts()));
+  app.get('/api/accounts/:id', safe(async (req, res) => res.json(settings.account(req.params.id))));
+  app.post('/api/accounts', safe(async (req, res) => res.json(settings.saveAccount(req.body))));
+  app.delete('/api/accounts/:id', safe(async (req, res) => res.json(settings.deleteAccount(req.params.id))));
+  app.get('/api/presets', (req, res) => res.json(settings.presets()));
+  app.post('/api/presets', safe(async (req, res) => res.json(settings.savePreset(req.body))));
+  app.delete('/api/presets/:id', safe(async (req, res) => res.json(settings.deletePreset(req.params.id))));
+  app.get('/api/guild', (req, res) => res.json(guild.snapshot()));
+  app.post('/api/guild/refresh', safe(async (req, res) => res.json(await guild.refresh())));
+  app.get('/api/guild/export', safe(async (req, res) => {
+    const buffer = await guild.workbook();
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''guild-members.xlsx`);
+    res.send(Buffer.from(buffer));
+  }));
+  app.post('/api/batch/parse', safe(async (req, res) => res.json(parseRecipients(req.body.text))));
+  app.post('/api/batch/check', safe(async (req, res) => res.json(batch.prepare(req.body))));
+  app.post('/api/batch/start', safe(async (req, res) => res.json(batch.start(req.body))));
+  app.post('/api/batch/stop', safe(async (req, res) => res.json(batch.stop())));
+  app.get('/api/batch', (req, res) => res.json(batch.snapshot()));
   app.get('/api/orders', (req, res) => res.json(store.list()));
   app.post(
     '/api/orders/:id/acknowledge',
