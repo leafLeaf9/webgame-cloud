@@ -204,6 +204,28 @@ test('批量增量保留同一实例的保护字段，新增实例保持未知',
   }
 });
 
+test('连续三格空说明不会停止核对，后续服务器说明能恢复绑定状态', async () => {
+  const s = new GameSession({ registry: {} });
+  s.state = 'online'; s.selectedRole = { id: 7 }; s.line = { id: 'line-1' }; s.detailIntervalMs = 0;
+  for (let index = 0; index < 4; index++)
+    s.items.set(`1:${index}`, sampleItem({ index, instanceId: `detail-${index}`, description: '' }));
+  const queried = [];
+  s.send = (_command, writer) => {
+    const r = new Reader(writer.build());
+    assert.equal(r.i32(), 570); r.string(); r.string(); const instanceId = r.string();
+    queried.push(instanceId);
+    queueMicrotask(() => s.handle(569, new Writer().string(instanceId).string('icon').string(
+      instanceId === 'detail-3' ? '【状态】 已绑定' : '',
+    ).build()));
+  };
+  try {
+    await s.loadItemDetails();
+    assert.deepEqual(queried, ['detail-0', 'detail-1', 'detail-2', 'detail-3']);
+    assert.equal(s.snapshot().items[3].binding, 'bound');
+    assert.equal(s.detailProgress, null);
+  } finally { s.dispose(); }
+});
+
 test('断线时发送操作必须抛错', () => {
   const s = new GameSession({ registry: {} });
   try {

@@ -187,6 +187,18 @@ test('七格附件拆为两封，上一封清空后才开始下一封', async ()
   }
 });
 
+test('未设置二级密码的角色仍可核对物品数量，但不能发送邮件', () => {
+  const s = new GameSession({ registry: {} });
+  s.state = 'online'; s.inventoryAt = Date.now(); s.protection = { status: 'locked' };
+  s.items.set('1:0', sampleItem());
+  const mail = new MailService(s, new MemoryStore());
+  try {
+    const preview = mail.preview({ recipient: '收件人', items: [{ name: '测试药草', quantity: 2 }] });
+    assert.equal(preview.moves[0].count, 2);
+    assert.throws(() => mail.start({ recipient: '收件人', items: [{ name: '测试药草', quantity: 2 }] }), /二级/);
+  } finally { s.dispose(); }
+});
+
 test('任务无法落盘时不锁定会话、不发送网络消息', () => {
   const { s, commands } = mockSession();
   const store = new MemoryStore();
@@ -224,6 +236,25 @@ test('移物请求后即使没有附件回包，也不能直接重试', async ()
     assert.throws(
       () => mail.preview({ recipient: '测试', items: [{ name: '测试药草', quantity: 1 }] }),
       /待确认/,
+    );
+  } finally {
+    s.dispose();
+  }
+});
+
+test('未设置二级密码的角色仍可核对物品数量，但不能发送邮件', () => {
+  const s = new GameSession({ registry: {} });
+  s.state = 'online';
+  s.inventoryAt = Date.now();
+  s.protection = { status: 'locked' };
+  s.items.set('1:0', sampleItem());
+  const mail = new MailService(s, new MemoryStore());
+  try {
+    const preview = mail.preview({ recipient: '收件人', items: [{ name: '测试药草', quantity: 2 }] });
+    assert.equal(preview.moves[0].count, 2);
+    assert.throws(
+      () => mail.start({ recipient: '收件人', items: [{ name: '测试药草', quantity: 2 }] }),
+      /二级/,
     );
   } finally {
     s.dispose();

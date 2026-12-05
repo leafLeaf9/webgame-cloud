@@ -33,7 +33,11 @@ for (const result of ['success', 'wrong', 'unprotected'])
       assert.equal(s.protection.status, result === 'wrong' ? 'failed' : 'unlocked');
       assert.equal(JSON.stringify(s.snapshot()).includes('synthetic-secondary'), false);
       assert.equal(JSON.stringify(s.logs).includes('synthetic-secondary'), false);
-      if (result === 'wrong') assert.throws(() => new MailService(s, {}).preview({}), /二级/);
+      if (result === 'wrong')
+        assert.throws(
+          () => new MailService(s, {}).start({ recipient: '测试', items: [{ name: '测试药草', quantity: 1 }] }),
+          /二级/,
+        );
     } finally {
       s.dispose();
     }

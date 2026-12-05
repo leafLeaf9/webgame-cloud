@@ -59,11 +59,12 @@ export class MailService {
     this.session = session;
     this.store = store;
   }
-  validate(input) {
+  validate(input, { requireProtection = true } = {}) {
     const s = this.session;
     if (s.batchRunning && !this.batchInternal) throw new Error('批量邮寄执行中，请等待或停止批量任务');
     if (s.state !== 'online' || !s.inventoryAt) throw new Error('请先登录角色并等待背包加载');
-    if (s.protection.status !== 'unlocked') throw new Error('请先成功解锁二级保护，再执行邮寄');
+    if (requireProtection && s.protection.status !== 'unlocked')
+      throw new Error('请先成功解锁二级保护，再执行邮寄');
     if (s.busy) throw new Error('已有邮寄任务执行中');
     if (this.store.unresolved()) throw new Error('存在结果待确认任务，请先核对并处理历史任务');
     if ([...s.items.values()].some((i) => i.bagId === 110))
@@ -89,7 +90,8 @@ export class MailService {
     };
   }
   preview(input) {
-    const payload = this.validate(input);
+    // 核对只按背包规划，不会修改游戏数据，因此不依赖二级保护状态。
+    const payload = this.validate(input, { requireProtection: false });
     return {
       recipient: payload.recipient,
       moves: payload.moves.map(({ instanceId, ...m }) => m),

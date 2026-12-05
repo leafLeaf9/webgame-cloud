@@ -523,6 +523,9 @@ onUnmounted(() => {
                 </div>
                 <span class="bag-dimension">6 × 6 / 页</span>
               </div>
+              <p v-if="state.detailProgress" class="detail-progress">
+                正在逐格核对物品说明与绑定状态：{{ state.detailProgress.completed }} / {{ state.detailProgress.total }}
+              </p>
               <div class="page-tabs" role="tablist" aria-label="背包页码">
                 <button
                   v-for="p in 6"
@@ -712,8 +715,7 @@ onUnmounted(() => {
                   !isOnline ||
                   state.busy ||
                   loading ||
-                  unresolved ||
-                  state.protection?.status !== 'unlocked'
+                  unresolved
                 "
                 @click="prepareMail"
               >

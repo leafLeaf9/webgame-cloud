@@ -39,6 +39,8 @@ export class GameSession extends EventEmitter {
   autoHighest = true;
   preferredLine = null;
   detailLoading = false;
+  detailProgress = null;
+  detailIntervalMs = 1500;
   protection = { status: 'unknown', message: '登录后检查二级保护' };
   #protectionPassword = '';
   protectionStarted = false;
@@ -114,6 +116,7 @@ export class GameSession extends EventEmitter {
       packetCount: this.packetCount,
       busy: this.busy,
       batchRunning: Boolean(this.batchRunning),
+      detailProgress: this.detailProgress,
       mailStatus: this.mailStatus,
     };
   }
@@ -306,12 +309,15 @@ export class GameSession extends EventEmitter {
     this.detailLoading = true;
     try {
       const items = [...this.items.values()].filter(
-        (item) => item.bagId === 1 && !item.description,
+        (item) => item.bagId === 1 && bindingState(item) === 'unknown',
       );
       let empty = 0;
+      let completed = 0;
+      this.detailProgress = { completed, total: items.length };
+      this.update();
       // 官方“查看物品链接”接口可只读取得实例说明；逐个请求，避免同时冲击服务器。
       for (const item of items) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) => setTimeout(resolve, this.detailIntervalMs));
         if (generation !== this.generation || this.state !== 'online' || this.busy) break;
         const response = this.waitFor(
           'item-detail',
@@ -328,21 +334,21 @@ export class GameSession extends EventEmitter {
               .string(item.instanceId),
           );
           const detail = await response.promise;
-          if (!detail.description && ++empty >= 3) {
-            this.log(
-              'info',
-              '服务器暂未提供部分物品说明，绑定状态保留为待查询；可点击物品再次查询',
-            );
-            break;
-          }
+          if (bindingState(item) === 'unknown') empty++;
+          completed++;
+          this.detailProgress = { completed, total: items.length };
+          this.update();
         } catch (error) {
           response.cancel();
           this.log('warn', `物品说明暂未加载：${error.message}`);
           break;
         }
       }
+      if (empty)
+        this.log('info', `物品说明查询完成：${completed}/${items.length} 格已核对，服务器对 ${empty} 格未返回说明`);
     } finally {
       this.detailLoading = false;
+      this.detailProgress = null;
       this.update();
     }
   }

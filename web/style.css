@@ -1773,6 +1773,7 @@ body, .workspace { background: #edf6ff; }
 .batch-results { max-height: 320px; }
 .inline-warning { background: #fff1ec; color: #a7412e; padding: 12px; border-radius: 6px; line-height: 1.7; }
 .inline-notice { background: #e9f5ff; color: #246c9c; padding: 12px; border-radius: 6px; }
+.detail-progress { margin: 0 0 12px; color: #246c9c; background: #e6f3ff; border-radius: 6px; padding: 9px 12px; }
 .direct-send { width: 100%; margin: 14px 0; min-height: 46px; font-weight: 600; }
 .global-error { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); z-index: 200; }
 .button.danger { background: #bf4258; color: white; border-color: #b2344b; }
