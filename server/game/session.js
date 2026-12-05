@@ -4,6 +4,7 @@ import { Reader, Writer } from './codec.js';
 import { parseLines, parseRoles, parseInventory, parseItem, plainText } from './parsers.js';
 import { replyHeartbeat } from './heartbeat.js';
 import { Transport } from './transport.js';
+import { bindingState } from './item-display.js';
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 const ERRORS = {
@@ -36,13 +37,16 @@ export class GameSession extends EventEmitter {
   generation = 0;
   token = '';
   autoHighest = true;
+  preferredLine = null;
+  detailLoading = false;
   operation = 0;
   busy = false;
   mailStatus = null;
   waiters = new Set();
-  constructor({ registry, transportFactory = () => new Transport() }) {
+  constructor({ registry, icons, transportFactory = () => new Transport() }) {
     super();
     this.registry = registry;
+    this.icons = icons;
     this.transportFactory = transportFactory;
     this.watchdog = setInterval(() => {
       if (
@@ -92,7 +96,13 @@ export class GameSession extends EventEmitter {
       // 实例标识只在服务器内用于邮寄核对，网页无需持有。
       items: [...this.items.values()]
         .filter((i) => [1, 110].includes(i.bagId))
-        .map(({ instanceId, ...item }) => ({ ...item, description: plainText(item.description) })),
+        .map(({ instanceId, ...item }) => ({
+          ...item,
+          description: plainText(item.description),
+          prop: plainText(item.prop),
+          binding: bindingState(item),
+          iconUrl: this.icons?.url(item.image) ?? null,
+        })),
       inventoryAt: this.inventoryAt,
       lastReceivedAt: this.lastReceivedAt,
       lastHeartbeatAt: this.lastHeartbeatAt,
@@ -132,9 +142,11 @@ export class GameSession extends EventEmitter {
       this.update();
     });
   }
-  async login({ username, password, serverCode, autoHighest = true }) {
+  async login({ username, password, serverCode, autoHighest = true, lineNumber }) {
     if (this.busy) throw new Error('邮寄任务执行或结果待确认期间不能更换账号');
     if (!username?.trim() || !password) throw new Error('请填写账号和密码');
+    if (lineNumber !== undefined && ![1, 2, 3, 4].includes(Number(lineNumber)))
+      throw new Error('请选择一线至四线');
     this.disconnect();
     const generation = this.generation;
     this.items.clear();
@@ -148,6 +160,7 @@ export class GameSession extends EventEmitter {
     this.lastHeartbeatAt = null;
     this.packetCount = 0;
     this.autoHighest = Boolean(autoHighest);
+    this.preferredLine = lineNumber === undefined ? null : Number(lineNumber);
     this.state = 'connecting';
     this.update();
     try {
@@ -172,6 +185,96 @@ export class GameSession extends EventEmitter {
         this.disconnect();
         this.log('error', error.message);
       }
+      throw error;
+    }
+  }
+  connectPreferredLine() {
+    if (this.state !== 'lines' || !this.token || !this.preferredLine) return;
+    const number = this.preferredLine;
+    const label = ['一', '二', '三', '四'][number - 1];
+    // 预选只记录线号；实际 IP、端口仍以本次登录返回的官方线路表为准。
+    const line = this.lines.find(
+      (value) => value.name.includes(`${label}线`) || value.name.includes(`${number}线`),
+    );
+    if (!line) {
+      this.disconnect(`当前大区未提供${label}线，请重新选择线路登录`);
+      return;
+    }
+    this.log('info', `按登录前预选自动连接${label}线`);
+    void this.chooseLine(line.id).catch(() => {});
+  }
+  async loadItemDetails() {
+    if (this.detailLoading || !this.selectedRole || !this.line || this.state !== 'online') return;
+    const generation = this.generation;
+    this.detailLoading = true;
+    try {
+      const items = [...this.items.values()].filter(
+        (item) => item.bagId === 1 && !item.description,
+      );
+      let empty = 0;
+      // 官方“查看物品链接”接口可只读取得实例说明；逐个请求，避免同时冲击服务器。
+      for (const item of items) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (generation !== this.generation || this.state !== 'online' || this.busy) break;
+        const response = this.waitFor(
+          'item-detail',
+          (event) => event.instanceId === item.instanceId,
+          5000,
+        );
+        try {
+          this.send(
+            181,
+            new Writer()
+              .i32(570)
+              .string(this.line.id)
+              .string(String(this.selectedRole.id))
+              .string(item.instanceId),
+          );
+          const detail = await response.promise;
+          if (!detail.description && ++empty >= 3) {
+            this.log(
+              'info',
+              '服务器暂未提供部分物品说明，绑定状态保留为待查询；可点击物品再次查询',
+            );
+            break;
+          }
+        } catch (error) {
+          response.cancel();
+          this.log('warn', `物品说明暂未加载：${error.message}`);
+          break;
+        }
+      }
+    } finally {
+      this.detailLoading = false;
+      this.update();
+    }
+  }
+  async queryItemDetail(index) {
+    if (this.state !== 'online' || this.busy) throw new Error('请在角色在线且未邮寄时查询');
+    if (this.detailLoading) throw new Error('正在读取物品说明，请稍后查询');
+    if (Date.now() - (this.lastDetailQuery || 0) < 1500)
+      throw new Error('物品说明查询间隔需大于 1.5 秒');
+    const item = this.items.get(`1:${Number(index)}`);
+    if (!item || !this.selectedRole || !this.line) throw new Error('物品不存在');
+    this.lastDetailQuery = Date.now();
+    const response = this.waitFor(
+      'item-detail',
+      (value) => value.instanceId === item.instanceId,
+      5000,
+    );
+    try {
+      this.send(
+        181,
+        new Writer()
+          .i32(570)
+          .string(this.line.id)
+          .string(String(this.selectedRole.id))
+          .string(item.instanceId),
+      );
+      const detail = await response.promise;
+      return { binding: bindingState(item), available: Boolean(detail.description) };
+    } catch (error) {
+      response.cancel();
       throw error;
     }
   }
@@ -267,6 +370,7 @@ export class GameSession extends EventEmitter {
       case 200:
         this.token = r.string();
         this.log('info', '已取得本次登录凭据');
+        this.connectPreferredLine();
         break;
       case 201:
         clearTimeout(this.phaseTimer);
@@ -274,6 +378,7 @@ export class GameSession extends EventEmitter {
         this.state = 'lines';
         this.log('success', `取得 ${this.lines.length} 条线路，请选择线路`);
         this.update();
+        this.connectPreferredLine();
         break;
       case 12:
         clearTimeout(this.phaseTimer);
@@ -314,6 +419,7 @@ export class GameSession extends EventEmitter {
         );
         this.emit('inventory');
         this.update();
+        void this.loadItemDetails();
         break;
       }
       case 36: {
@@ -322,6 +428,20 @@ export class GameSession extends EventEmitter {
         this.items.set(key(item), item);
         this.inventoryAt = Date.now();
         this.emit('item', { kind: 'update', item });
+        this.update();
+        break;
+      }
+      case 569: {
+        const instanceId = r.string();
+        const image = r.string();
+        const description = r.string();
+        r.end();
+        for (const item of this.items.values())
+          if (item.instanceId === instanceId) {
+            if (description) item.description = description;
+            if (image) item.image = image;
+          }
+        this.emit('item-detail', { instanceId, description });
         this.update();
         break;
       }

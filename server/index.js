@@ -6,6 +6,7 @@ import { Registry } from './game/registry.js';
 import { GameSession } from './game/session.js';
 import { MailService } from './game/mail.js';
 import { Store } from './store.js';
+import { Icons } from './icons.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function createApplication({
@@ -14,7 +15,8 @@ export function createApplication({
 } = {}) {
   const app = express();
   const store = new Store(dataDirectory);
-  const session = new GameSession({ registry });
+  const icons = new Icons(path.join(dataDirectory, 'icons'));
+  const session = new GameSession({ registry, icons });
   const mail = new MailService(session, store);
   const accessKey = randomBytes(32).toString('hex');
   const clients = new Set();
@@ -69,6 +71,10 @@ export function createApplication({
     safe(async (req, res) => res.json(await registry.catalog(true))),
   );
   app.get('/api/state', (req, res) => res.json(session.snapshot()));
+  app.post(
+    '/api/item/detail',
+    safe(async (req, res) => res.json(await session.queryItemDetail(req.body.index))),
+  );
   app.post(
     '/api/login',
     safe(async (req, res) => {
@@ -149,6 +155,10 @@ export function createApplication({
     for (const client of clients) client.write(': keepalive\n\n');
   }, 15000);
   keepalive.unref();
+  app.use(
+    '/assets/items',
+    express.static(icons.directory, { index: false, immutable: true, maxAge: '30d' }),
+  );
   app.use(express.static(path.join(root, 'dist')));
   app.get('/', (req, res) =>
     res.status(503).type('text').send('请先运行 npm run build 构建网页。'),

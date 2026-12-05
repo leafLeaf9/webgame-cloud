@@ -8,6 +8,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "icons:import": "node scripts/import-icons.js",
+    "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1",
     "dev": "node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
@@ -17,6 +19,7 @@
   },
   "dependencies": {
     "express": "^5.2.1",
+    "jpeg-js": "^0.4.4",
     "vue": "^3.5.26"
   },
   "devDependencies": {

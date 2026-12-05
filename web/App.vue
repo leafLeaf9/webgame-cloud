@@ -10,8 +10,14 @@ const error = ref('');
 const notice = ref('');
 const loading = ref(false);
 const connected = ref(false);
-const credentials = ref({ username: '', password: '', serverCode: 'n27', autoHighest: true });
-const chosenLine = ref('');
+const credentials = ref({
+  username: '',
+  password: '',
+  serverCode: 'n27',
+  autoHighest: true,
+  lineNumber: 1,
+});
+const brokenIcons = ref(new Set());
 const chosenRole = ref('');
 const page = ref(0);
 const selectedIndex = ref(null);
@@ -113,8 +119,6 @@ async function action(fn) {
 }
 function applyState(value) {
   state.value = value;
-  if (!chosenLine.value && value.lines.length)
-    chosenLine.value = value.lines.find((l) => l.name.includes('一线'))?.id ?? value.lines[0].id;
   if (!chosenRole.value && value.roles.length)
     chosenRole.value = String([...value.roles].sort((a, b) => b.level - a.level)[0].id);
   if (value.mailStatus && !orderTimer)
@@ -127,7 +131,6 @@ function applyState(value) {
 }
 async function login() {
   const payload = { ...credentials.value };
-  chosenLine.value = '';
   chosenRole.value = '';
   await action(async () => {
     await api('/login', payload);
@@ -187,6 +190,19 @@ function time(value) {
 }
 function formatCount(n) {
   return Number(n).toLocaleString('zh-CN');
+}
+const bindingLabels = { bound: '已绑定', unbound: '未绑定', unknown: '状态未知' };
+function iconFailed(url) {
+  brokenIcons.value = new Set([...brokenIcons.value, url]);
+}
+async function querySelectedDetail() {
+  if (!selectedItem.value) return;
+  await action(async () => {
+    const detail = await api('/item/detail', { index: selectedItem.value.index });
+    notice.value = detail.available
+      ? '已取得服务器物品说明。'
+      : '服务器本次返回空说明，暂无法确认绑定状态。';
+  });
 }
 watch(
   [recipient, title, content, rows],
@@ -273,412 +289,451 @@ onUnmounted(() => {
         {{ notice }}<button @click="notice = ''" aria-label="关闭提示">×</button>
       </div>
 
-      <section id="connection" class="card connection-card">
-        <div class="section-title">
-          <div>
-            <span class="section-number">01</span>
-            <h2>连接与角色</h2>
-          </div>
-          <button
-            class="text-button"
-            :disabled="loading || !servers.length"
-            @click="
-              action(async () => {
-                servers = await api('/servers/refresh', {});
-              })
-            "
-          >
-            更新区服列表 ↗
-          </button>
-        </div>
-        <div class="login-grid">
-          <label
-            >游戏大区<select
-              v-model="credentials.serverCode"
-              :disabled="state.state !== 'disconnected' || loading"
-            >
-              <option v-if="!servers.length" value="n27">正在读取官方区服…</option>
-              <option v-for="server in servers" :key="server.id" :value="server.code">
-                {{ server.name }}
-              </option>
-            </select></label
-          >
-          <label
-            >游戏账号<input
-              v-model="credentials.username"
-              autocomplete="username"
-              placeholder="输入游戏账号"
-              :disabled="state.state !== 'disconnected'"
-          /></label>
-          <label
-            >游戏密码<input
-              v-model="credentials.password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="密码仅用于本次登录"
-              :disabled="state.state !== 'disconnected'"
-              @keyup.enter="canStartLogin && login()"
-          /></label>
-          <button class="button primary login-button" :disabled="!canStartLogin" @click="login">
-            {{ loading ? '连接中…' : '登录账号' }} <span>→</span>
-          </button>
-        </div>
-        <div class="role-row">
-          <label
-            >线路<select v-model="chosenLine" :disabled="state.state !== 'lines' || loading">
-              <option value="">登录后读取线路</option>
-              <option v-for="line in state.lines" :key="line.id" :value="line.id">
-                {{ line.name }}
-              </option>
-            </select></label
-          >
-          <button
-            class="button secondary"
-            :disabled="state.state !== 'lines' || !chosenLine || loading"
-            @click="action(() => api('/line', { id: chosenLine }))"
-          >
-            连接线路
-          </button>
-          <label class="role-select"
-            >角色<select v-model="chosenRole" :disabled="state.state !== 'roles' || loading">
-              <option value="">连接线路后读取角色</option>
-              <option v-for="role in state.roles" :key="role.id" :value="role.id">
-                {{ role.name }} · {{ role.level }}级
-              </option>
-            </select></label
-          >
-          <button
-            class="button secondary"
-            :disabled="state.state !== 'roles' || !chosenRole || loading"
-            @click="action(() => api('/role', { id: Number(chosenRole) }))"
-          >
-            进入角色
-          </button>
-        </div>
-        <div class="connection-footer">
-          <label class="check"
-            ><input
-              v-model="credentials.autoHighest"
-              type="checkbox"
-              :disabled="state.state !== 'disconnected'"
-            />
-            自动选择等级最高角色</label
-          ><span>连接线路后自动进入 · 不会强制顶号</span
-          ><button
-            class="text-button danger"
-            :disabled="state.state === 'disconnected' || state.busy || loading"
-            @click="action(() => api('/disconnect', {}))"
-          >
-            断开连接
-          </button>
-        </div>
-      </section>
-
-      <div class="stat-row">
-        <div>
-          <span>当前角色</span><strong>{{ state.selectedRole?.name || '尚未进入角色' }}</strong
-          ><small>{{
-            state.selectedRole
-              ? `Lv.${state.selectedRole.level} · ${state.line?.name || ''}`
-              : '登录后选择线路与角色'
-          }}</small>
-        </div>
-        <div>
-          <span>背包占用</span
-          ><strong
-            >{{ usedSlots }}<em>/ {{ state.unlockedSlots || '—' }}</em></strong
-          ><small>最多 216 格 · 六页背包</small>
-        </div>
-        <div>
-          <span>心跳应答</span><strong>{{ state.heartbeatCount || 0 }}<em>次</em></strong
-          ><small>最近应答 {{ time(state.lastHeartbeatAt) }}</small>
-        </div>
-        <div>
-          <span>最近背包同步</span><strong class="time-stat">{{ time(state.inventoryAt) }}</strong
-          ><small>{{ isOnline ? '接收服务器增量，自动同步' : '等待角色上线' }}</small>
-        </div>
-      </div>
-
-      <div class="content-grid">
-        <section id="inventory" class="card inventory-card">
-          <div class="section-title">
-            <div>
-              <span class="section-number">02</span>
-              <h2>角色背包</h2>
-            </div>
-            <button class="text-button" :disabled="!isOnline || loading" @click="refreshBag">
-              同步视图 ↻
-            </button>
-          </div>
-          <div class="bag-toolbar">
-            <div class="search-field">
-              <span>⌕</span
-              ><input
-                v-model="search"
-                aria-label="查找背包物品"
-                placeholder="查找物品，回车定位"
-                @keyup.enter="jumpSearch"
-              />
-            </div>
-            <span class="bag-dimension">6 × 6 / 页</span>
-          </div>
-          <div class="page-tabs" role="tablist" aria-label="背包页码">
-            <button
-              v-for="p in 6"
-              :key="p"
-              role="tab"
-              :aria-selected="page === p - 1"
-              :class="{ active: page === p - 1 }"
-              @click="page = p - 1"
-            >
-              第 {{ p }} 页
-            </button>
-          </div>
-          <div class="bag-grid">
-            <button
-              v-for="slot in slots"
-              :key="slot.index"
-              class="bag-slot"
-              :class="{
-                locked: slot.locked,
-                occupied: slot.item,
-                selected: selectedIndex === slot.index,
-                match: search && slot.item?.name.includes(search),
-              }"
-              :aria-label="`格子 ${slot.index + 1}：${slot.locked ? '未解锁' : slot.item ? slot.item.name + '，数量 ' + slot.item.count : '空格'}`"
-              :title="
-                slot.item
-                  ? `${slot.item.name}\n数量：${slot.item.count}\n${slot.item.prop}`
-                  : slot.locked
-                    ? '未解锁'
-                    : '空格'
-              "
-              @click="selectedIndex = slot.index"
-            >
-              <span class="slot-index">{{ String(slot.index + 1).padStart(2, '0') }}</span><template
-                v-if="slot.item"
-                ><span class="item-glyph">{{ slot.item.name.slice(0, 1) }}</span
-                ><span class="slot-name">{{ slot.item.name }}</span
-                ><span class="slot-count">{{ formatCount(slot.item.count) }}</span
-                ><span v-if="slot.item.protected" class="protected-dot" title="受保护"
-                  >●</span
-                ></template
-              ><span v-else-if="slot.locked" class="lock-glyph">−</span
-              ><span v-else class="empty-glyph">·</span>
-            </button>
-          </div>
-          <div class="item-detail" v-if="selectedItem">
-            <div class="item-detail-heading">
+      <div class="dashboard-grid">
+        <div class="main-column">
+          <section id="connection" class="card connection-card">
+            <div class="section-title">
               <div>
-                <strong>{{ selectedItem.name }}</strong
-                ><span
-                  >{{ selectedItem.count }} 个 · 模板 {{ selectedItem.templateId }} · 第
-                  {{ selectedItem.index + 1 }} 格</span
-                >
+                <span class="section-number">01</span>
+                <h2>连接与角色</h2>
               </div>
               <button
-                class="button small secondary"
-                :disabled="!isOnline || state.busy"
-                @click="addSelected"
-              >
-                加入邮寄 +
-              </button>
-            </div>
-            <p>
-              {{ selectedItem.prop || '无附加属性' }}{{ selectedItem.protected ? ' · 受保护' : '' }}
-            </p>
-            <p class="description">{{ selectedItem.description }}</p>
-          </div>
-          <div v-else class="bag-hint"><span>↖</span> 点击物品查看详情，或将物品加入邮寄清单。</div>
-          <div class="bag-legend">
-            <span><i></i> 可用格子</span><span><i class="locked"></i> 未解锁</span
-            ><span>格子与官方背包位置一一对应</span>
-          </div>
-        </section>
-
-        <section id="mail" class="card mail-card">
-          <div class="section-title">
-            <div>
-              <span class="section-number">03</span>
-              <h2>自定义邮寄</h2>
-            </div>
-            <span class="tag">精确数量 · 自动分堆</span>
-          </div>
-          <label class="full-label"
-            >收件角色名<input
-              v-model="recipient"
-              placeholder="输入完整的目标角色名"
-              maxlength="40"
-              :disabled="state.busy"
-          /></label>
-          <div class="list-heading">
-            <span>物品清单</span
-            ><button
-              class="text-button"
-              :disabled="state.busy || rows.length >= 100"
-              @click="rows.push({ name: '', quantity: 1, templateId: '' })"
-            >
-              + 添加物品
-            </button>
-          </div>
-          <datalist id="bag-item-names">
-            <option v-for="name in suggestions" :key="name" :value="name" />
-          </datalist>
-          <div class="mail-list">
-            <div class="mail-list-labels"><span>物品名称</span><span>数量</span><span></span></div>
-            <div v-for="(row, index) in rows" :key="index" class="mail-item-row">
-              <div>
-                <input
-                  v-model="row.name"
-                  list="bag-item-names"
-                  :aria-label="`第 ${index + 1} 项物品名称`"
-                  placeholder="输入物品名或从背包添加"
-                  :disabled="state.busy"
-                  @input="syncTemplate(row)"
-                /><small v-if="row.templateId">模板 {{ row.templateId }}</small>
-              </div>
-              <input
-                v-model="row.quantity"
-                type="number"
-                min="1"
-                max="10000000"
-                :aria-label="`第 ${index + 1} 项数量`"
-                :disabled="state.busy"
-              /><button
-                class="remove-row"
-                :disabled="state.busy"
-                :aria-label="`删除第 ${index + 1} 项`"
+                class="text-button"
+                :disabled="loading || !servers.length"
                 @click="
-                  rows.length > 1
-                    ? rows.splice(index, 1)
-                    : (rows[0] = { name: '', quantity: 1, templateId: '' })
+                  action(async () => {
+                    servers = await api('/servers/refresh', {});
+                  })
                 "
               >
-                ×
+                更新区服列表 ↗
               </button>
             </div>
-          </div>
-          <details class="mail-options">
-            <summary>邮件标题与正文 <span>可使用默认内容</span></summary>
-            <label>标题<input v-model="title" maxlength="60" :disabled="state.busy" /></label
-            ><label
-              >正文<textarea
-                v-model="content"
-                maxlength="500"
-                rows="2"
-                :disabled="state.busy"
-              ></textarea>
-            </label>
-          </details>
-          <div class="mail-note">
-            <span>↗</span>
-            <p>按背包实际库存准备附件，每封最多 6 格。邮寄可能产生游戏邮资，发送后自动同步背包。</p>
-          </div>
-          <div v-if="unresolved" class="inline-warning">
-            存在结果待核对的任务，请先查看下方历史记录。
-          </div>
-          <button
-            class="button primary preview-button"
-            :disabled="!isOnline || state.busy || loading || unresolved"
-            @click="prepareMail"
-          >
-            {{ state.busy ? '正在邮寄，请等待服务器确认…' : '核对物品与数量' }} <span>→</span>
-          </button>
-          <div v-if="preview" class="preview-box">
-            <strong>确认发送至「{{ preview.recipient }}」</strong>
-            <p>{{ preview.attachments }} 格附件，分 {{ preview.letters }} 封邮件发送</p>
-            <ul>
-              <li v-for="(move, i) in preview.moves" :key="i">
-                {{ move.name }} <b>× {{ formatCount(move.count) }}</b>
-              </li>
-            </ul>
-            <button
-              class="button primary"
-              :disabled="posting || loading || state.busy"
-              @click="sendMail"
-            >
-              确认发送邮件</button
-            ><button class="text-button" @click="preview = null">取消</button>
-          </div>
-          <div class="history">
-            <div class="list-heading">
-              <span>最近任务</span><span class="muted">{{ orders.length }} 条</span>
-            </div>
-            <div v-if="!orders.length" class="empty-history">
-              还没有邮寄任务。每次执行结果都会保存在本机。
-            </div>
-            <div v-for="order in orders.slice(0, 6)" :key="order.id" class="order">
-              <div>
-                <strong>{{ order.payload.recipient }}</strong
-                ><span class="order-status" :class="order.status">{{
-                  orderLabels[order.status]
-                }}</span>
-              </div>
-              <p>{{ order.detail }}</p>
-              <small>{{ time(order.updatedAt) }}</small
-              ><button
-                v-if="order.status === 'uncertain'"
-                class="text-button"
-                :disabled="state.busy"
-                @click="acknowledge(order)"
+            <div class="login-grid">
+              <label
+                >游戏大区<select
+                  v-model="credentials.serverCode"
+                  :disabled="state.state !== 'disconnected' || loading"
+                >
+                  <option v-if="!servers.length" value="n27">正在读取官方区服…</option>
+                  <option v-for="server in servers" :key="server.id" :value="server.code">
+                    {{ server.name }}
+                  </option>
+                </select></label
               >
-                已人工核对结果
+              <label
+                >游戏账号<input
+                  v-model="credentials.username"
+                  autocomplete="username"
+                  placeholder="输入游戏账号"
+                  :disabled="state.state !== 'disconnected'"
+              /></label>
+              <label
+                >游戏密码<input
+                  v-model="credentials.password"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="密码仅用于本次登录"
+                  :disabled="state.state !== 'disconnected'"
+                  @keyup.enter="canStartLogin && login()"
+              /></label>
+              <label
+                >游戏线路<select
+                  v-model="credentials.lineNumber"
+                  :disabled="state.state !== 'disconnected' || loading"
+                >
+                  <option
+                    v-for="(line, index) in ['一线', '二线', '三线', '四线']"
+                    :key="line"
+                    :value="index + 1"
+                  >
+                    {{ line }}
+                  </option>
+                </select></label
+              >
+              <button class="button primary login-button" :disabled="!canStartLogin" @click="login">
+                {{ loading ? '连接中…' : '登录账号' }} <span>→</span>
               </button>
             </div>
-          </div>
-        </section>
-      </div>
+            <div class="role-row">
+              <label class="role-select"
+                >角色<select v-model="chosenRole" :disabled="state.state !== 'roles' || loading">
+                  <option value="">连接线路后读取角色</option>
+                  <option v-for="role in state.roles" :key="role.id" :value="role.id">
+                    {{ role.name }} · {{ role.level }}级
+                  </option>
+                </select></label
+              >
+              <button
+                class="button secondary"
+                :disabled="state.state !== 'roles' || !chosenRole || loading"
+                @click="action(() => api('/role', { id: Number(chosenRole) }))"
+              >
+                进入角色
+              </button>
+            </div>
+            <div class="connection-footer">
+              <label class="check"
+                ><input
+                  v-model="credentials.autoHighest"
+                  type="checkbox"
+                  :disabled="state.state !== 'disconnected'"
+                />
+                自动选择等级最高角色</label
+              ><span>账号验证后自动连接预选线路</span
+              ><button
+                class="text-button danger"
+                :disabled="state.state === 'disconnected' || state.busy || loading"
+                @click="action(() => api('/disconnect', {}))"
+              >
+                断开连接
+              </button>
+            </div>
+          </section>
 
-      <section id="logs" class="card logs-card">
-        <div class="section-title">
-          <div>
-            <span class="section-number">04</span>
-            <h2>实时日志</h2>
-            <span class="tag">{{ logs.length }} / 1000</span>
+          <div class="stat-row">
+            <div>
+              <span>当前角色</span><strong>{{ state.selectedRole?.name || '尚未进入角色' }}</strong
+              ><small>{{
+                state.selectedRole
+                  ? `Lv.${state.selectedRole.level} · ${state.line?.name || ''}`
+                  : '登录后选择线路与角色'
+              }}</small>
+            </div>
+            <div>
+              <span>背包占用</span
+              ><strong
+                >{{ usedSlots }}<em>/ {{ state.unlockedSlots || '—' }}</em></strong
+              ><small>最多 216 格 · 六页背包</small>
+            </div>
+            <div>
+              <span>心跳应答</span><strong>{{ state.heartbeatCount || 0 }}<em>次</em></strong
+              ><small>最近应答 {{ time(state.lastHeartbeatAt) }}</small>
+            </div>
+            <div>
+              <span>最近背包同步</span
+              ><strong class="time-stat">{{ time(state.inventoryAt) }}</strong
+              ><small>{{ isOnline ? '接收服务器增量，自动同步' : '等待角色上线' }}</small>
+            </div>
           </div>
-          <label class="check"><input v-model="followLogs" type="checkbox" /> 跟随最新</label>
-        </div>
-        <div class="log-toolbar">
-          <div class="log-filters">
-            <button
-              v-for="filter in [
-                { id: 'all', name: '全部' },
-                { id: 'server', name: '服务器提示' },
-                { id: 'mail', name: '邮寄任务' },
-                { id: 'heartbeat', name: '心跳' },
-                { id: 'chat', name: '聊天' },
-              ]"
-              :key="filter.id"
-              :class="{ active: logSource === filter.id }"
-              @click="logSource = filter.id"
-            >
-              {{ filter.name }}
-            </button>
+
+          <div class="content-grid">
+            <section id="inventory" class="card inventory-card">
+              <div class="section-title">
+                <div>
+                  <span class="section-number">02</span>
+                  <h2>角色背包</h2>
+                </div>
+                <button class="text-button" :disabled="!isOnline || loading" @click="refreshBag">
+                  同步视图 ↻
+                </button>
+              </div>
+              <div class="bag-toolbar">
+                <div class="search-field">
+                  <span>⌕</span
+                  ><input
+                    v-model="search"
+                    aria-label="查找背包物品"
+                    placeholder="查找物品，回车定位"
+                    @keyup.enter="jumpSearch"
+                  />
+                </div>
+                <span class="bag-dimension">6 × 6 / 页</span>
+              </div>
+              <div class="page-tabs" role="tablist" aria-label="背包页码">
+                <button
+                  v-for="p in 6"
+                  :key="p"
+                  role="tab"
+                  :aria-selected="page === p - 1"
+                  :class="{ active: page === p - 1 }"
+                  @click="page = p - 1"
+                >
+                  第 {{ p }} 页
+                </button>
+              </div>
+              <div class="bag-grid">
+                <button
+                  v-for="slot in slots"
+                  :key="slot.index"
+                  class="bag-slot"
+                  :class="{
+                    locked: slot.locked,
+                    occupied: slot.item,
+                    selected: selectedIndex === slot.index,
+                    match: search && slot.item?.name.includes(search),
+                  }"
+                  :aria-label="`格子 ${slot.index + 1}：${slot.locked ? '未解锁' : slot.item ? slot.item.name + '，数量 ' + slot.item.count + '，' + bindingLabels[slot.item.binding] : '空格'}`"
+                  :title="
+                    slot.item
+                      ? `${slot.item.name}\n数量：${slot.item.count}\n${slot.item.prop}`
+                      : slot.locked
+                        ? '未解锁'
+                        : '空格'
+                  "
+                  @click="selectedIndex = slot.index"
+                >
+                  <span class="slot-index">{{
+                    String(slot.index + 1).padStart(2, '0')
+                  }}</span><template v-if="slot.item"
+                    ><img
+                      v-if="slot.item.iconUrl && !brokenIcons.has(slot.item.iconUrl)"
+                      class="item-icon"
+                      :src="slot.item.iconUrl"
+                      :alt="slot.item.name"
+                      @error="iconFailed(slot.item.iconUrl)"
+                    /><span v-else class="icon-missing" title="图标资源暂缺">?</span
+                    ><span
+                      class="binding-badge"
+                      :class="slot.item.binding"
+                      :title="bindingLabels[slot.item.binding]"
+                      >{{
+                        slot.item.binding === 'bound'
+                          ? '绑'
+                          : slot.item.binding === 'unbound'
+                            ? '未绑'
+                            : '?'
+                      }}</span
+                    ><span class="slot-name">{{ slot.item.name }}</span
+                    ><span class="slot-count">{{ formatCount(slot.item.count) }}</span
+                    ><span v-if="slot.item.protected" class="protected-dot" title="受保护"
+                      >●</span
+                    ></template
+                  ><span v-else-if="slot.locked" class="lock-glyph">−</span
+                  ><span v-else class="empty-glyph">·</span>
+                </button>
+              </div>
+              <div class="item-detail" v-if="selectedItem">
+                <div class="item-detail-heading">
+                  <div>
+                    <strong>{{ selectedItem.name }}</strong><span
+                      >{{ selectedItem.count }} 个 · 模板 {{ selectedItem.templateId }} · 第
+                      {{ selectedItem.index + 1 }} 格</span
+                    >
+                  </div>
+                  <button
+                    class="button small secondary"
+                    :disabled="!isOnline || state.busy"
+                    @click="addSelected"
+                  >
+                    加入邮寄 +
+                  </button>
+                  <button
+                    class="text-button"
+                    :disabled="!isOnline || state.busy"
+                    @click="querySelectedDetail"
+                  >
+                    查询说明 ↻
+                  </button>
+                </div>
+                <p>
+                  {{ bindingLabels[selectedItem.binding] }} · {{ selectedItem.prop || '无附加属性'
+                  }}{{ selectedItem.protected ? ' · 受保护' : '' }}
+                </p>
+                <p class="description">{{ selectedItem.description }}</p>
+              </div>
+              <div v-else class="bag-hint">
+                <span>↖</span> 点击物品查看详情，或将物品加入邮寄清单。
+              </div>
+              <div class="bag-legend">
+                <span><i></i> 可用格子</span><span><i class="locked"></i> 未解锁</span
+                ><span>格子与官方背包位置一一对应</span>
+              </div>
+            </section>
+
+            <section id="mail" class="card mail-card">
+              <div class="section-title">
+                <div>
+                  <span class="section-number">03</span>
+                  <h2>自定义邮寄</h2>
+                </div>
+                <span class="tag">精确数量 · 自动分堆</span>
+              </div>
+              <label class="full-label"
+                >收件角色名<input
+                  v-model="recipient"
+                  placeholder="输入完整的目标角色名"
+                  maxlength="40"
+                  :disabled="state.busy"
+              /></label>
+              <div class="list-heading">
+                <span>物品清单</span
+                ><button
+                  class="text-button"
+                  :disabled="state.busy || rows.length >= 100"
+                  @click="rows.push({ name: '', quantity: 1, templateId: '' })"
+                >
+                  + 添加物品
+                </button>
+              </div>
+              <datalist id="bag-item-names">
+                <option v-for="name in suggestions" :key="name" :value="name" />
+              </datalist>
+              <div class="mail-list">
+                <div class="mail-list-labels">
+                  <span>物品名称</span><span>数量</span><span></span>
+                </div>
+                <div v-for="(row, index) in rows" :key="index" class="mail-item-row">
+                  <div>
+                    <input
+                      v-model="row.name"
+                      list="bag-item-names"
+                      :aria-label="`第 ${index + 1} 项物品名称`"
+                      placeholder="输入物品名或从背包添加"
+                      :disabled="state.busy"
+                      @input="syncTemplate(row)"
+                    /><small v-if="row.templateId">模板 {{ row.templateId }}</small>
+                  </div>
+                  <input
+                    v-model="row.quantity"
+                    type="number"
+                    min="1"
+                    max="10000000"
+                    :aria-label="`第 ${index + 1} 项数量`"
+                    :disabled="state.busy"
+                  /><button
+                    class="remove-row"
+                    :disabled="state.busy"
+                    :aria-label="`删除第 ${index + 1} 项`"
+                    @click="
+                      rows.length > 1
+                        ? rows.splice(index, 1)
+                        : (rows[0] = { name: '', quantity: 1, templateId: '' })
+                    "
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+              <details class="mail-options">
+                <summary>邮件标题与正文 <span>可使用默认内容</span></summary>
+                <label>标题<input v-model="title" maxlength="60" :disabled="state.busy" /></label
+                ><label
+                  >正文<textarea
+                    v-model="content"
+                    maxlength="500"
+                    rows="2"
+                    :disabled="state.busy"
+                  ></textarea>
+                </label>
+              </details>
+              <div class="mail-note">
+                <span>↗</span>
+                <p>
+                  按背包实际库存准备附件，每封最多 6 格。邮寄可能产生游戏邮资，发送后自动同步背包。
+                </p>
+              </div>
+              <div v-if="unresolved" class="inline-warning">
+                存在结果待核对的任务，请先查看下方历史记录。
+              </div>
+              <button
+                class="button primary preview-button"
+                :disabled="!isOnline || state.busy || loading || unresolved"
+                @click="prepareMail"
+              >
+                {{ state.busy ? '正在邮寄，请等待服务器确认…' : '核对物品与数量' }} <span>→</span>
+              </button>
+              <div v-if="preview" class="preview-box">
+                <strong>确认发送至「{{ preview.recipient }}」</strong>
+                <p>{{ preview.attachments }} 格附件，分 {{ preview.letters }} 封邮件发送</p>
+                <ul>
+                  <li v-for="(move, i) in preview.moves" :key="i">
+                    {{ move.name }} <b>× {{ formatCount(move.count) }}</b>
+                  </li>
+                </ul>
+                <button
+                  class="button primary"
+                  :disabled="posting || loading || state.busy"
+                  @click="sendMail"
+                >
+                  确认发送邮件</button
+                ><button class="text-button" @click="preview = null">取消</button>
+              </div>
+              <div class="history">
+                <div class="list-heading">
+                  <span>最近任务</span><span class="muted">{{ orders.length }} 条</span>
+                </div>
+                <div v-if="!orders.length" class="empty-history">
+                  还没有邮寄任务。每次执行结果都会保存在本机。
+                </div>
+                <div v-for="order in orders.slice(0, 6)" :key="order.id" class="order">
+                  <div>
+                    <strong>{{ order.payload.recipient }}</strong><span
+                      class="order-status"
+                      :class="order.status"
+                      >{{ orderLabels[order.status] }}</span
+                    >
+                  </div>
+                  <p>{{ order.detail }}</p>
+                  <small>{{ time(order.updatedAt) }}</small><button
+                    v-if="order.status === 'uncertain'"
+                    class="text-button"
+                    :disabled="state.busy"
+                    @click="acknowledge(order)"
+                  >
+                    已人工核对结果
+                  </button>
+                </div>
+              </div>
+            </section>
           </div>
-          <input v-model="logSearch" aria-label="搜索日志" placeholder="搜索日志内容…" />
         </div>
-        <div class="log-panel" ref="logPanel" role="log" aria-live="polite">
-          <div v-if="!shownLogs.length" class="empty-logs">
-            <span>⌁</span><strong>等待新的连接</strong>
-            <p>登录、心跳、服务器提示与邮寄结果将在这里实时显示。</p>
-          </div>
-          <div v-for="log in shownLogs" :key="log.id" class="log-entry" :class="log.level">
-            <time>{{ time(log.time) }}</time
-            ><span class="log-source">{{
-              { client: '客户端', server: '服务器', heartbeat: '心跳', mail: '邮寄', chat: '聊天' }[
-                log.source
-              ] || log.source
-            }}</span>
-            <p>{{ log.message }}</p>
-          </div>
-        </div>
-        <div class="log-footer">
-          <span
-            ><i :class="{ live: connected }"></i
-            >{{ connected ? '实时日志连接正常' : '日志连接中断，正在重连' }}</span
-          ><span>已接收 {{ state.packetCount || 0 }} 条游戏消息</span>
-        </div>
-      </section>
+        <aside class="activity-column">
+          <section id="logs" class="card logs-card">
+            <div class="section-title">
+              <div>
+                <span class="section-number">04</span>
+                <h2>实时日志</h2>
+                <span class="tag">{{ logs.length }} / 1000</span>
+              </div>
+              <label class="check"><input v-model="followLogs" type="checkbox" /> 跟随最新</label>
+            </div>
+            <div class="log-toolbar">
+              <div class="log-filters">
+                <button
+                  v-for="filter in [
+                    { id: 'all', name: '全部' },
+                    { id: 'server', name: '服务器提示' },
+                    { id: 'mail', name: '邮寄任务' },
+                    { id: 'heartbeat', name: '心跳' },
+                    { id: 'chat', name: '聊天' },
+                  ]"
+                  :key="filter.id"
+                  :class="{ active: logSource === filter.id }"
+                  @click="logSource = filter.id"
+                >
+                  {{ filter.name }}
+                </button>
+              </div>
+              <input v-model="logSearch" aria-label="搜索日志" placeholder="搜索日志内容…" />
+            </div>
+            <div class="log-panel" ref="logPanel" role="log" aria-live="polite">
+              <div v-if="!shownLogs.length" class="empty-logs">
+                <span>⌁</span><strong>等待新的连接</strong>
+                <p>登录、心跳、服务器提示与邮寄结果将在这里实时显示。</p>
+              </div>
+              <div v-for="log in shownLogs" :key="log.id" class="log-entry" :class="log.level">
+                <time>{{ time(log.time) }}</time><span class="log-source">{{
+                  {
+                    client: '客户端',
+                    server: '服务器',
+                    heartbeat: '心跳',
+                    mail: '邮寄',
+                    chat: '聊天',
+                  }[log.source] || log.source
+                }}</span>
+                <p>{{ log.message }}</p>
+              </div>
+            </div>
+            <div class="log-footer">
+              <span
+                ><i :class="{ live: connected }"></i
+                >{{ connected ? '实时日志连接正常' : '日志连接中断，正在重连' }}</span
+              ><span>已接收 {{ state.packetCount || 0 }} 条游戏消息</span>
+            </div>
+          </section>
+        </aside>
+      </div>
       <footer class="page-footer">
         天书云 · 轻量角色工作台<span>连接由本机服务维护，关闭网页不会退出游戏。</span>
       </footer>

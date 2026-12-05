@@ -21,6 +21,59 @@ class FakeTransport extends EventEmitter {
     this.emit('closed');
   }
 }
+
+test('预选线路在凭据与线路表都到齐后自动连接，支持不同回包顺序', async () => {
+  for (const tokenFirst of [true, false]) {
+    const transports = [];
+    const s = new GameSession({
+      registry: {
+        config: async () => ({
+          ip: '127.0.0.1',
+          ports: '7800',
+          operation: 0,
+          server: { code: 'test', name: '测试' },
+        }),
+      },
+      transportFactory: () => {
+        const t = new FakeTransport();
+        transports.push(t);
+        return t;
+      },
+    });
+    try {
+      await s.login({
+        username: 'sample',
+        password: 'placeholder',
+        serverCode: 'test',
+        lineNumber: 3,
+      });
+      const token = new Writer().string('synthetic-token').build();
+      const lines = new Writer()
+        .i32(2)
+        .string('9004')
+        .string('测试四线')
+        .string('127.0.0.4')
+        .string('7804')
+        .i32(0)
+        .string('9003')
+        .string('测试三线')
+        .string('127.0.0.3')
+        .string('7803')
+        .i32(0)
+        .build();
+      s.handle(tokenFirst ? 200 : 201, tokenFirst ? token : lines);
+      assert.equal(transports.length, 1);
+      s.handle(tokenFirst ? 201 : 200, tokenFirst ? lines : token);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(s.line.id, '9003');
+      assert.equal(transports[1].ip, '127.0.0.3');
+      assert.equal(transports[1].commands[0].command, 6);
+      assert.equal(s.state, 'loading-roles');
+    } finally {
+      s.dispose();
+    }
+  }
+});
 test('账号登录、选择线路、最高等级角色、初始背包和心跳贯通', async () => {
   const transports = [];
   const session = new GameSession({

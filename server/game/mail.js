@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Writer } from './codec.js';
+import { bindingState } from './item-display.js';
 
 export function planMail(items, requests) {
   if (!Array.isArray(requests) || !requests.length || requests.length > 100)
@@ -19,7 +20,10 @@ export function planMail(items, requests) {
     if (new Set(candidates.map((i) => i.templateId)).size > 1)
       throw new Error(`「${name}」存在不同模板，请从背包中选定具体物品`);
     candidates = candidates.filter(
-      (i) => i.protected === 0 && !/绑定|不可交易|不可邮寄|不可寄送/.test(i.prop ?? ''),
+      (i) =>
+        i.protected === 0 &&
+        bindingState(i) !== 'bound' &&
+        !/不可交易|不可邮寄|不可寄送/.test(i.prop ?? ''),
     );
     const total = candidates.reduce((n, i) => n + i.count, 0);
     if (total < quantity)
