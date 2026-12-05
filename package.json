@@ -10,6 +10,7 @@
   "scripts": {
     "icons:import": "node scripts/import-icons.js",
     "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1",
+    "package:win:lite": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -WithoutRuntime",
     "dev": "node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.2",
+    "esbuild": "^0.28.2",
     "vite": "^7.3.0"
   }
 }

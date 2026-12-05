@@ -16,6 +16,14 @@ test('绑定状态按官方状态字段判断，未绑定不会误判为绑定',
   assert.throws(() => planMail([bound], [{ name: bound.name, quantity: 1 }]), /不足/);
   const unbound = sampleItem({ prop: '未绑定', description: '【状态】 未绑定' });
   assert.equal(planMail([unbound], [{ name: unbound.name, quantity: 1 }])[0].count, 1);
+  assert.throws(
+    () =>
+      planMail(
+        [sampleItem({ description: '', prop: '商品' })],
+        [{ name: '测试药草', quantity: 1 }],
+      ),
+    /不足/,
+  );
 });
 
 test('图标路径仅转换官方 item 资源键', () => {

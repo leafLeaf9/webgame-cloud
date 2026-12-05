@@ -13,6 +13,7 @@ const connected = ref(false);
 const credentials = ref({
   username: '',
   password: '',
+  protectionPassword: '',
   serverCode: 'n27',
   autoHighest: true,
   lineNumber: 1,
@@ -21,6 +22,10 @@ const brokenIcons = ref(new Set());
 const chosenRole = ref('');
 const page = ref(0);
 const selectedIndex = ref(null);
+const hoveredIndex = ref(null);
+const hoverPosition = ref({ left: 0, top: 0 });
+let hoverTimer;
+const detailRequested = new Set();
 const search = ref('');
 const recipient = ref('');
 const title = ref('物品邮寄');
@@ -64,6 +69,7 @@ const slots = computed(() =>
   })),
 );
 const selectedItem = computed(() => itemMap.value.get(selectedIndex.value));
+const hoveredItem = computed(() => itemMap.value.get(hoveredIndex.value));
 const suggestions = computed(() => [...new Set(bagItems.value.map((i) => i.name))].sort());
 const shownLogs = computed(() =>
   logs.value.filter(
@@ -118,6 +124,7 @@ async function action(fn) {
   }
 }
 function applyState(value) {
+  if (value.state === 'disconnected') hideItemTooltip();
   state.value = value;
   if (!chosenRole.value && value.roles.length)
     chosenRole.value = String([...value.roles].sort((a, b) => b.level - a.level)[0].id);
@@ -131,10 +138,13 @@ function applyState(value) {
 }
 async function login() {
   const payload = { ...credentials.value };
+  detailRequested.clear();
+  hideItemTooltip();
   chosenRole.value = '';
   await action(async () => {
     await api('/login', payload);
     credentials.value.password = '';
+    credentials.value.protectionPassword = '';
   });
 }
 async function refreshBag() {
@@ -204,6 +214,44 @@ async function querySelectedDetail() {
       : '服务器本次返回空说明，暂无法确认绑定状态。';
   });
 }
+function showItemTooltip(slot, event) {
+  clearTimeout(hoverTimer);
+  hoveredIndex.value = slot.item ? slot.index : null;
+  if (!slot.item) return;
+  const box = event.currentTarget.getBoundingClientRect();
+  const width = Math.min(340, window.innerWidth - 24);
+  hoverPosition.value = {
+    left: Math.max(
+      12,
+      box.right + width + 12 < window.innerWidth ? box.right + 12 : box.left - width - 12,
+    ),
+    top: Math.max(12, Math.min(box.top, window.innerHeight - 370)),
+  };
+  if (!slot.item.description && isOnline.value && !detailRequested.has(slot.index)) {
+    hoverTimer = setTimeout(async () => {
+      if (hoveredIndex.value !== slot.index) return;
+      detailRequested.add(slot.index);
+      try {
+        await api('/item/detail', { index: slot.index });
+      } catch {
+        detailRequested.delete(slot.index);
+      }
+    }, 450);
+  }
+}
+function hideItemTooltip() {
+  hoveredIndex.value = null;
+  clearTimeout(hoverTimer);
+}
+async function retryProtection() {
+  await action(async () => {
+    const result = await api('/protection/unlock', {
+      password: credentials.value.protectionPassword,
+    });
+    credentials.value.protectionPassword = '';
+    if (result.status !== 'unlocked') throw new Error(result.message);
+  });
+}
 watch(
   [recipient, title, content, rows],
   () => {
@@ -247,6 +295,7 @@ onMounted(async () => {
 onUnmounted(() => {
   events?.close();
   clearTimeout(orderTimer);
+  clearTimeout(hoverTimer);
 });
 </script>
 
@@ -338,6 +387,17 @@ onUnmounted(() => {
                   @keyup.enter="canStartLogin && login()"
               /></label>
               <label
+                >二级保护密码<input
+                  v-model="credentials.protectionPassword"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="可选，进入角色后自动解锁"
+                  :disabled="
+                    loading || ['checking', 'unlocking'].includes(state.protection?.status)
+                  "
+                  @keyup.enter="isOnline && retryProtection()"
+              /></label>
+              <label
                 >游戏线路<select
                   v-model="credentials.lineNumber"
                   :disabled="state.state !== 'disconnected' || loading"
@@ -382,11 +442,23 @@ onUnmounted(() => {
                 自动选择等级最高角色</label
               ><span>账号验证后自动连接预选线路</span
               ><button
-                class="text-button danger"
+                class="button exit-button"
                 :disabled="state.state === 'disconnected' || state.busy || loading"
                 @click="action(() => api('/disconnect', {}))"
               >
-                断开连接
+                退出
+              </button>
+            </div>
+            <div v-if="isOnline" class="protection-status" :class="state.protection?.status">
+              <strong>二级保护</strong
+              ><span>{{ state.protection?.message || '正在查询保护状态' }}</span>
+              <button
+                v-if="state.protection?.status !== 'unlocked'"
+                class="button small secondary"
+                :disabled="loading || ['checking', 'unlocking'].includes(state.protection?.status)"
+                @click="retryProtection"
+              >
+                解锁二级
               </button>
             </div>
           </section>
@@ -464,13 +536,10 @@ onUnmounted(() => {
                     match: search && slot.item?.name.includes(search),
                   }"
                   :aria-label="`格子 ${slot.index + 1}：${slot.locked ? '未解锁' : slot.item ? slot.item.name + '，数量 ' + slot.item.count + '，' + bindingLabels[slot.item.binding] : '空格'}`"
-                  :title="
-                    slot.item
-                      ? `${slot.item.name}\n数量：${slot.item.count}\n${slot.item.prop}`
-                      : slot.locked
-                        ? '未解锁'
-                        : '空格'
-                  "
+                  @mouseenter="showItemTooltip(slot, $event)"
+                  @mouseleave="hideItemTooltip"
+                  @focus="showItemTooltip(slot, $event)"
+                  @blur="hideItemTooltip"
                   @click="selectedIndex = slot.index"
                 >
                   <span class="slot-index">{{
@@ -492,7 +561,7 @@ onUnmounted(() => {
                           ? '绑'
                           : slot.item.binding === 'unbound'
                             ? '未绑'
-                            : '?'
+                            : '待查'
                       }}</span
                     ><span class="slot-name">{{ slot.item.name }}</span
                     ><span class="slot-count">{{ formatCount(slot.item.count) }}</span
@@ -628,7 +697,13 @@ onUnmounted(() => {
               </div>
               <button
                 class="button primary preview-button"
-                :disabled="!isOnline || state.busy || loading || unresolved"
+                :disabled="
+                  !isOnline ||
+                  state.busy ||
+                  loading ||
+                  unresolved ||
+                  state.protection?.status !== 'unlocked'
+                "
                 @click="prepareMail"
               >
                 {{ state.busy ? '正在邮寄，请等待服务器确认…' : '核对物品与数量' }} <span>→</span>
@@ -737,6 +812,35 @@ onUnmounted(() => {
       <footer class="page-footer">
         天书云 · 轻量角色工作台<span>连接由本机服务维护，关闭网页不会退出游戏。</span>
       </footer>
+      <Teleport to="body"
+        ><div
+          v-if="hoveredItem"
+          class="item-tooltip"
+          role="tooltip"
+          :style="{ left: hoverPosition.left + 'px', top: hoverPosition.top + 'px' }"
+        >
+          <div class="tooltip-heading">
+            <img
+              v-if="hoveredItem.iconUrl && !brokenIcons.has(hoveredItem.iconUrl)"
+              :src="hoveredItem.iconUrl"
+              alt=""
+            /><strong>{{ hoveredItem.name }}</strong>
+          </div>
+          <div class="tooltip-binding" :class="hoveredItem.binding">
+            【状态】{{ bindingLabels[hoveredItem.binding]
+            }}<span v-if="hoveredItem.protected"> · 受保护</span>
+          </div>
+          <p class="tooltip-description">
+            {{ hoveredItem.description || hoveredItem.prop || '正在读取服务器物品说明…' }}
+          </p>
+          <p v-if="hoveredItem.binding === 'unknown'" class="tooltip-pending">
+            服务器未提供绑定说明，不能据此认定未绑定
+          </p>
+          <div class="tooltip-footer">
+            数量 {{ formatCount(hoveredItem.count) }} · 第 {{ hoveredItem.index + 1 }} 格
+          </div>
+        </div></Teleport
+      >
     </main>
   </div>
 </template>

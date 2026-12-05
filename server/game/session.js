@@ -39,6 +39,9 @@ export class GameSession extends EventEmitter {
   autoHighest = true;
   preferredLine = null;
   detailLoading = false;
+  protection = { status: 'unknown', message: '登录后检查二级保护' };
+  #protectionPassword = '';
+  protectionStarted = false;
   operation = 0;
   busy = false;
   mailStatus = null;
@@ -91,6 +94,7 @@ export class GameSession extends EventEmitter {
       roles: this.roles,
       selectedRole: this.selectedRole,
       autoHighest: this.autoHighest,
+      protection: this.protection,
       bags: this.bags,
       unlockedSlots: Math.max(0, Math.min(216, bag?.unlocked ?? 0)),
       // 实例标识只在服务器内用于邮寄核对，网页无需持有。
@@ -136,18 +140,32 @@ export class GameSession extends EventEmitter {
       this.transport = null;
       this.token = '';
       this.state = 'disconnected';
+      this.#protectionPassword = '';
+      this.protectionStarted = false;
+      this.protection = { status: 'unknown', message: '会话已退出' };
       this.inventoryAt = null;
       this.log('warn', '游戏连接已关闭；背包显示的是断线前快照，不能继续邮寄');
       this.emit('disconnected');
       this.update();
     });
   }
-  async login({ username, password, serverCode, autoHighest = true, lineNumber }) {
+  async login({
+    username,
+    password,
+    protectionPassword = '',
+    serverCode,
+    autoHighest = true,
+    lineNumber,
+  }) {
     if (this.busy) throw new Error('邮寄任务执行或结果待确认期间不能更换账号');
     if (!username?.trim() || !password) throw new Error('请填写账号和密码');
     if (lineNumber !== undefined && ![1, 2, 3, 4].includes(Number(lineNumber)))
       throw new Error('请选择一线至四线');
     this.disconnect();
+    if (typeof protectionPassword !== 'string' || protectionPassword.length > 100)
+      throw new Error('二级保护密码格式无效');
+    this.#protectionPassword = protectionPassword;
+    this.protection = { status: 'unknown', message: '进入角色后自动检查二级保护' };
     const generation = this.generation;
     this.items.clear();
     this.bags = [];
@@ -202,6 +220,82 @@ export class GameSession extends EventEmitter {
     }
     this.log('info', `按登录前预选自动连接${label}线`);
     void this.chooseLine(line.id).catch(() => {});
+  }
+  async unlockProtection(password) {
+    if (this.state !== 'online' || this.busy) throw new Error('请在角色在线且未邮寄时解锁');
+    if (['checking', 'unlocking'].includes(this.protection.status))
+      throw new Error('二级保护正在处理中');
+    if (typeof password !== 'string' || password.length > 100)
+      throw new Error('二级保护密码格式无效');
+    const generation = this.generation;
+    this.protection = { status: 'checking', message: '正在查询二级保护状态' };
+    this.update();
+    try {
+      const query = this.waitFor('protection', () => true, 8000);
+      let code;
+      try {
+        this.send(181, new Writer().i32(961).string('').string('').string(''));
+        code = await query.promise;
+      } catch (error) {
+        query.cancel();
+        throw error;
+      }
+      if (code === '-1') {
+        this.protection = { status: 'unlocked', message: '服务器已确认解除保护' };
+        this.update();
+        return;
+      }
+      if (!password) {
+        this.protection = { status: 'locked', message: '需要二级保护密码，请输入后解锁' };
+        this.update();
+        return;
+      }
+      this.protection = { status: 'unlocking', message: '正在验证二级保护密码' };
+      this.update();
+      // 一次提交只验证一次；错误或超时后必须由用户重新输入，绝不自动重试。
+      const validation = this.waitFor(
+        'protection',
+        (value) => {
+          if (value === '-1') return true;
+          throw new Error('二级保护验证未通过，请检查密码或服务器提示');
+        },
+        8000,
+      );
+      const rejected = (message) => {
+        if (/(二级|保护|密码).*(错误|不正确|失败|次数|锁定)/.test(message)) validation.cancel();
+      };
+      this.on('system-message', rejected);
+      try {
+        this.send(181, new Writer().i32(962).string(password).string('').string(''));
+        await validation.promise;
+      } finally {
+        this.off('system-message', rejected);
+        validation.cancel();
+      }
+      if (generation !== this.generation) return;
+      this.protection = { status: 'unlocked', message: '二级保护已解锁' };
+      this.log('success', '二级保护解锁成功，可以执行邮寄操作');
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.protection = {
+        status: 'failed',
+        message: '二级解锁未完成，请检查密码或服务器提示；不会自动重试',
+      };
+      this.log('error', this.protection.message);
+    } finally {
+      password = '';
+      if (generation === this.generation) {
+        this.update();
+        void this.loadItemDetails();
+      }
+    }
+  }
+  startProtection() {
+    if (this.protectionStarted) return;
+    this.protectionStarted = true;
+    const password = this.#protectionPassword;
+    this.#protectionPassword = '';
+    void this.unlockProtection(password);
   }
   async loadItemDetails() {
     if (this.detailLoading || !this.selectedRole || !this.line || this.state !== 'online') return;
@@ -339,6 +433,9 @@ export class GameSession extends EventEmitter {
     this.token = '';
     this.inventoryAt = null;
     this.lastReceivedAt = null;
+    this.#protectionPassword = '';
+    this.protectionStarted = false;
+    this.protection = { status: 'unknown', message: '会话已退出' };
     if (reason) this.log('warn', reason);
     this.emit('disconnected');
     this.update();
@@ -419,7 +516,8 @@ export class GameSession extends EventEmitter {
         );
         this.emit('inventory');
         this.update();
-        void this.loadItemDetails();
+        this.startProtection();
+        // 先确认二级解锁，避免详情请求与保护验证同时触发服务端操作限流。
         break;
       }
       case 36: {
@@ -442,6 +540,17 @@ export class GameSession extends EventEmitter {
             if (image) item.image = image;
           }
         this.emit('item-detail', { instanceId, description });
+        this.update();
+        break;
+      }
+      case 975: {
+        const code = r.string();
+        r.end();
+        if (code === '-1')
+          this.protection = { status: 'unlocked', message: '服务器已确认解除保护' };
+        else if (!['checking', 'unlocking'].includes(this.protection.status))
+          this.protection = { status: 'locked', message: '二级保护已锁定' };
+        this.emit('protection', code);
         this.update();
         break;
       }

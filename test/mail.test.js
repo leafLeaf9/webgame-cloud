@@ -55,6 +55,7 @@ class MemoryStore {
 function mockSession({ fail = false } = {}) {
   const s = new GameSession({ registry: {} });
   s.state = 'online';
+  s.protection = { status: 'unlocked' };
   s.inventoryAt = Date.now();
   s.selectedRole = { name: '测试' };
   const item = sampleItem();
@@ -128,6 +129,7 @@ test('七格附件拆为两封，上一封清空后才开始下一封', async ()
   const s = new GameSession({ registry: {} });
   const store = new MemoryStore();
   s.state = 'online';
+  s.protection = { status: 'unlocked' };
   s.inventoryAt = Date.now();
   for (let index = 0; index < 7; index++)
     s.items.set(`1:${index}`, sampleItem({ index, count: 1, instanceId: `test-${index}` }));

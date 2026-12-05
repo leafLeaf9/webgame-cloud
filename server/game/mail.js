@@ -22,7 +22,7 @@ export function planMail(items, requests) {
     candidates = candidates.filter(
       (i) =>
         i.protected === 0 &&
-        bindingState(i) !== 'bound' &&
+        bindingState(i) === 'unbound' &&
         !/不可交易|不可邮寄|不可寄送/.test(i.prop ?? ''),
     );
     const total = candidates.reduce((n, i) => n + i.count, 0);
@@ -62,6 +62,7 @@ export class MailService {
   validate(input) {
     const s = this.session;
     if (s.state !== 'online' || !s.inventoryAt) throw new Error('请先登录角色并等待背包加载');
+    if (s.protection.status !== 'unlocked') throw new Error('请先成功解锁二级保护，再执行邮寄');
     if (s.busy) throw new Error('已有邮寄任务执行中');
     if (this.store.unresolved()) throw new Error('存在结果待确认任务，请先核对并处理历史任务');
     if ([...s.items.values()].some((i) => i.bagId === 110))
@@ -151,7 +152,8 @@ export class MailService {
             current.templateId !== move.templateId ||
             current.instanceId !== move.instanceId ||
             current.count < move.count ||
-            current.protected !== 0
+            current.protected !== 0 ||
+            bindingState(current) !== 'unbound'
           )
             throw new Error(`「${move.name}」位置或数量已变化，请重新规划`);
           const confirmation = s.waitFor(

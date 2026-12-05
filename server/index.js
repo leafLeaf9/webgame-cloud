@@ -72,6 +72,13 @@ export function createApplication({
   );
   app.get('/api/state', (req, res) => res.json(session.snapshot()));
   app.post(
+    '/api/protection/unlock',
+    safe(async (req, res) => {
+      await session.unlockProtection(req.body.password ?? '');
+      res.json(session.protection);
+    }),
+  );
+  app.post(
     '/api/item/detail',
     safe(async (req, res) => res.json(await session.queryItemDetail(req.body.index))),
   );

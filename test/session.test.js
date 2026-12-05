@@ -116,6 +116,7 @@ test('账号登录、选择线路、最高等级角色、初始背包和心跳�
   session.handle(12, roleBytes());
   assert.equal(session.selectedRole.id, 12);
   assert.equal(transports[1].commands[1].command, 10);
+  session.startProtection = () => {};
   session.handle(178, inventoryBytes());
   assert.equal(session.state, 'online');
   assert.equal(session.snapshot().unlockedSlots, 72);

@@ -7,7 +7,7 @@ export const sampleItem = (values = {}) => ({
   count: 12,
   type: 98,
   name: '测试药草',
-  description: '<font>用于测试</font>',
+  description: '<font>【状态】 未绑定</font><br>用于测试',
   image: '',
   imageDescription: '',
   prop: '商品',
