@@ -22,7 +22,8 @@ class FakeTransport extends EventEmitter {
   }
 }
 
-test('预选线路在凭据与线路表都到齐后自动连接，支持不同回包顺序', async () => {
+test('预选线路在凭据与线路表都到齐后等待两秒连接，支持不同回包顺序', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const tokenFirst of [true, false]) {
     const transports = [];
     const s = new GameSession({
@@ -64,6 +65,11 @@ test('预选线路在凭据与线路表都到齐后自动连接，支持不同�
       s.handle(tokenFirst ? 200 : 201, tokenFirst ? token : lines);
       assert.equal(transports.length, 1);
       s.handle(tokenFirst ? 201 : 200, tokenFirst ? lines : token);
+      t.mock.timers.tick(1999);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(transports.length, 1);
+      assert.equal(transports[0].closed, false);
+      t.mock.timers.tick(1);
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(s.line.id, '9003');
       assert.equal(transports[1].ip, '127.0.0.3');
@@ -74,7 +80,8 @@ test('预选线路在凭据与线路表都到齐后自动连接，支持不同�
     }
   }
 });
-test('账号登录、选择线路、最高等级角色、初始背包和心跳贯通', async () => {
+test('账号登录、选择线路、最高等级角色、初始背包和心跳贯通', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const transports = [];
   const session = new GameSession({
     registry: {
@@ -110,10 +117,16 @@ test('账号登录、选择线路、最高等级角色、初始背包和心跳�
       .i32(0)
       .build(),
   );
-  await session.chooseLine('5271');
+  const connecting = session.chooseLine('5271');
+  t.mock.timers.tick(2000);
+  await connecting;
   assert.equal(transports[0].closed, true);
   assert.equal(transports[1].commands[0].command, 6);
   session.handle(12, roleBytes());
+  t.mock.timers.tick(1999);
+  assert.equal(session.selectedRole, null);
+  assert.equal(transports[1].commands.length, 1);
+  t.mock.timers.tick(1);
   assert.equal(session.selectedRole.id, 12);
   assert.equal(transports[1].commands[1].command, 10);
   session.startProtection = () => {};
@@ -154,6 +167,54 @@ test('取消读取大区配置后，不得发送迟到的登录请求', async ()
   assert.equal(created, 0);
   assert.equal(s.state, 'disconnected');
   s.dispose();
+});
+
+test('线路等待期间退出，不再创建线路连接', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let created = 0;
+  const s = new GameSession({ registry: {}, transportFactory: () => {
+    created++;
+    return new FakeTransport();
+  } });
+  s.installTransport(new FakeTransport());
+  s.state = 'lines';
+  s.token = 'test';
+  s.lines = [{ id: '9001', name: '一线', ip: '127.0.0.1', ports: '7800' }];
+  try {
+    const cancelled = assert.rejects(s.chooseLine('9001'), /取消/);
+    s.disconnect();
+    t.mock.timers.tick(2000);
+    await cancelled;
+    assert.equal(created, 0);
+    assert.equal(s.state, 'disconnected');
+  } finally {
+    s.dispose();
+  }
+});
+
+test('自动选角等待期间退出或手动选角，不会发送迟到或重复的选角请求', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const manual of [false, true]) {
+    const s = new GameSession({ registry: {} });
+    const transport = new FakeTransport();
+    s.installTransport(transport);
+    try {
+      s.handle(12, roleBytes());
+      if (manual) {
+        s.chooseRole(11);
+      } else {
+        s.disconnect();
+      }
+      t.mock.timers.tick(2000);
+      const requests = transport.commands.filter(entry => entry.command === 10);
+      assert.equal(requests.length, manual ? 1 : 0);
+      if (manual) {
+        assert.equal(new Reader(requests[0].payload).i32(), 11);
+      }
+    } finally {
+      s.dispose();
+    }
+  }
 });
 test('手动选角色模式不会自动进入，未选角色不能邮寄', async () => {
   const s = new GameSession({ registry: {} });

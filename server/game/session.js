@@ -324,14 +324,20 @@ export class GameSession extends EventEmitter {
     this.line = line;
     this.state = 'connecting-line';
     const old = this.transport;
-    this.transport = null;
-    old?.close();
-    const transport = this.transportFactory();
-    this.installTransport(transport);
-    this.heartbeatAuth = 0;
-    this.log('info', `正在连接 ${line.name}`);
+    this.log('info', `等待 2 秒后连接 ${line.name}`);
     this.update();
     try {
+      // 先按妖火抓包时序保留登录服连接 2 秒，再进入线路；等待期间退出必须取消后续操作。
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (generation !== this.generation || this.transport !== old || this.state !== 'connecting-line') {
+        throw new Error('线路连接已取消');
+      }
+      this.transport = null;
+      old?.close();
+      const transport = this.transportFactory();
+      this.installTransport(transport);
+      this.heartbeatAuth = 0;
+      this.log('info', `正在连接 ${line.name}`);
       await transport.connect(line.ip, line.ports);
       if (generation !== this.generation || transport !== this.transport)
         throw new Error('线路连接已取消');
@@ -439,8 +445,18 @@ export class GameSession extends EventEmitter {
         this.state = 'roles';
         this.log('success', `读取到 ${this.roles.length} 个角色`);
         this.update();
-        if (this.autoHighest && this.roles.length)
-          this.chooseRole([...this.roles].sort((a, b) => b.level - a.level || a.id - b.id)[0].id);
+        if (this.autoHighest && this.roles.length) {
+          const generation = this.generation;
+          const role = [...this.roles].sort((a, b) => b.level - a.level || a.id - b.id)[0];
+          this.log('info', '等待 2 秒后自动选择最高等级角色');
+          // 复用登录阶段定时器，退出、断线或手动选角都会清除这次自动选角。
+          this.phaseTimer = setTimeout(() => {
+            if (generation === this.generation && this.state === 'roles') {
+              this.chooseRole(role.id);
+            }
+          }, 2000);
+          this.phaseTimer.unref();
+        }
         break;
       case 33:
       case 178:

@@ -102,13 +102,18 @@ test('完整帮会解析、请求至少一秒间隔、XLSX保留贡献和所有�
     assert.ok(sheet.includes('<c r="B3" t="inlineStr"><is><t xml:space="preserve">=危险公式文本</t>'));
   } finally { s.dispose(); }
 });
-test('强制登录字段与已有会话快捷线路分支', async () => {
+test('强制登录字段与已有会话快捷线路分支', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const force of [false, true]) {
     const s = new GameSession({ registry: {} });
     s.state = 'lines'; s.forceLogin = force; s.operation = 0; s.token = 'test';
     s.lines = [{ id: '9002', name: '二线', ip: '127.0.0.1', ports: '7800' }];
     s.transportFactory = () => ({ on() {}, async connect() {}, close() {}, send(cmd, payload) { const r = new Reader(payload); assert.equal(cmd, 6); assert.equal(r.string(), 'test'); assert.equal(r.i32(), Number(force)); } });
-    try { await s.chooseLine('9002'); } finally { s.dispose(); }
+    try {
+      const connecting = s.chooseLine('9002');
+      t.mock.timers.tick(2000);
+      await connecting;
+    } finally { s.dispose(); }
   }
   const s = new GameSession({ registry: {} }); let line;
   s.chooseLine = async id => { line = id; };
