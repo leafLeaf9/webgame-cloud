@@ -201,7 +201,16 @@ export function createApplication({
     '/assets/items',
     express.static(icons.directory, { index: false, immutable: true, maxAge: '30d' }),
   );
-  app.use(express.static(path.join(root, 'dist')));
+  // 入口 HTML 必须每次重验版本；否则浏览器会继续使用旧的打包脚本哈希。
+  app.use(express.static(path.join(root, 'dist'), {
+    setHeaders(res, filePath) {
+      if (path.basename(filePath).toLowerCase() === 'index.html') {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+    },
+  }));
   app.get('/', (req, res) =>
     res.status(503).type('text').send('请先运行 npm run build 构建网页。'),
   );

@@ -65,7 +65,10 @@ test('网页同源接口：CSRF、跨站、Host校验和凭据不回显', async 
     );
     const state = await (await fetch(base + '/api/state')).text();
     assert.equal(/password|token/i.test(state), false);
-    assert.equal((await fetch(base + '/')).status, 200);
+    const page = await fetch(base + '/');
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('cache-control'), /no-store/);
+    assert.equal(page.headers.get('pragma'), 'no-cache');
   } finally {
     instance.close();
     await new Promise((resolve) => server.close(resolve));

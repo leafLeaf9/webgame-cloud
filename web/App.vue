@@ -203,6 +203,16 @@ function formatCount(n) {
   return Number(n).toLocaleString('zh-CN');
 }
 const bindingLabels = { bound: '已绑定', unbound: '未绑定', unknown: '状态未知' };
+function descriptionHtml(value) {
+  // 部分服务器响应把 HTML 标签编码了一次；解码后再交给浏览器渲染。
+  return String(value ?? '')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&nbsp;/gi, '\u00a0')
+    .replace(/&amp;/gi, '&');
+}
 function iconFailed(url) {
   brokenIcons.value = new Set([...brokenIcons.value, url]);
 }
@@ -573,7 +583,7 @@ onUnmounted(() => {
                     加入邮寄 +
                   </button>
                 </div>
-                <div class="description official-item-html" v-html="selectedItem.description"></div>
+                <div class="description" v-html="descriptionHtml(selectedItem.description)"></div>
               </div>
               <div v-else class="bag-hint">
                 <span>↖</span> 点击物品查看详情，或将物品加入邮寄清单。
@@ -791,7 +801,7 @@ onUnmounted(() => {
           role="tooltip"
           :style="{ left: hoverPosition.left + 'px', top: hoverPosition.top + 'px' }"
         >
-          <div class="official-item-html" v-if="hoveredItem.description" v-html="hoveredItem.description"></div>
+          <div class="official-item-html" v-if="hoveredItem.description" v-html="descriptionHtml(hoveredItem.description)"></div>
           <div class="official-item-html" v-else>{{ hoveredItem.prop || hoveredItem.name }}</div>
         </div></Teleport
       >
