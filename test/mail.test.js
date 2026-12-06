@@ -38,6 +38,12 @@ test('同名不同模板、保护物品、数量不足不能规划', () => {
     /不足/,
   );
   assert.throws(() => planMail([sampleItem()], [{ name: '测试药草', quantity: 13 }]), /不足/);
+  assert.equal(
+    planMail([sampleItem({ description: '<font>已绑定</font>' })], [
+      { name: '测试药草', quantity: 1 },
+    ])[0].count,
+    1,
+  );
 });
 
 class MemoryStore {

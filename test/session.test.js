@@ -204,14 +204,13 @@ test('批量增量保留同一实例的保护字段，新增实例保持未知',
   }
 });
 
-test('物品详情回包保留官方 HTML 原文并按绑定字样更新状态', () => {
+test('物品详情回包保留官方 HTML 原文', () => {
   const s = new GameSession({ registry: {} });
   s.items.set('1:0', sampleItem({ description: '' }));
   const html = "<font size='12'><font color='#00FF00'>已绑定</font><br>说明</font>";
   try {
     s.handle(569, new Writer().string('test-instance-1').string('icon').string(html).build());
     assert.equal(s.snapshot().items[0].description, html);
-    assert.equal(s.snapshot().items[0].binding, 'bound');
   } finally { s.dispose(); }
 });
 

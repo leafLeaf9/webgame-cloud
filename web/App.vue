@@ -202,17 +202,6 @@ function time(value) {
 function formatCount(n) {
   return Number(n).toLocaleString('zh-CN');
 }
-const bindingLabels = { bound: '已绑定', unbound: '未绑定', unknown: '状态未知' };
-function descriptionHtml(value) {
-  // 部分服务器响应把 HTML 标签编码了一次；解码后再交给浏览器渲染。
-  return String(value ?? '')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&nbsp;/gi, '\u00a0')
-    .replace(/&amp;/gi, '&');
-}
 function iconFailed(url) {
   brokenIcons.value = new Set([...brokenIcons.value, url]);
 }
@@ -530,7 +519,7 @@ onUnmounted(() => {
                     selected: selectedIndex === slot.index,
                     match: search && slot.item?.name.includes(search),
                   }"
-                  :aria-label="`格子 ${slot.index + 1}：${slot.locked ? '未解锁' : slot.item ? slot.item.name + '，数量 ' + slot.item.count + '，' + bindingLabels[slot.item.binding] : '空格'}`"
+                  :aria-label="`格子 ${slot.index + 1}：${slot.locked ? '未解锁' : slot.item ? slot.item.name + '，数量 ' + slot.item.count : '空格'}`"
                   @mouseenter="showItemTooltip(slot, $event)"
                   @mouseleave="hideItemTooltip"
                   @focus="showItemTooltip(slot, $event)"
@@ -547,17 +536,6 @@ onUnmounted(() => {
                       :alt="slot.item.name"
                       @error="iconFailed(slot.item.iconUrl)"
                     /><span v-else class="icon-missing" title="图标资源暂缺">?</span
-                    ><span
-                      class="binding-badge"
-                      :class="slot.item.binding"
-                      :title="bindingLabels[slot.item.binding]"
-                      >{{
-                        slot.item.binding === 'bound'
-                          ? '绑'
-                          : slot.item.binding === 'unbound'
-                            ? '未绑'
-                            : '待查'
-                      }}</span
                     ><span class="slot-name">{{ slot.item.name }}</span
                     ><span class="slot-count">{{ formatCount(slot.item.count) }}</span
                     ><span v-if="slot.item.protected" class="protected-dot" title="受保护"
@@ -583,7 +561,7 @@ onUnmounted(() => {
                     加入邮寄 +
                   </button>
                 </div>
-                <div class="description" v-html="descriptionHtml(selectedItem.description)"></div>
+                <div class="description" v-html="selectedItem.description"></div>
               </div>
               <div v-else class="bag-hint">
                 <span>↖</span> 点击物品查看详情，或将物品加入邮寄清单。
@@ -699,7 +677,6 @@ onUnmounted(() => {
                     {{ move.name }} <b>× {{ formatCount(move.count) }}</b>
                   </li>
                 </ul>
-                <p v-if="preview.warning" class="inline-warning">{{ preview.warning }}</p>
                 <button class="text-button" @click="preview = null">收起核对结果</button>
               </div>
               <p v-if="error" class="inline-warning" role="alert">{{ error }}</p>
@@ -801,8 +778,8 @@ onUnmounted(() => {
           role="tooltip"
           :style="{ left: hoverPosition.left + 'px', top: hoverPosition.top + 'px' }"
         >
-          <div class="official-item-html" v-if="hoveredItem.description" v-html="descriptionHtml(hoveredItem.description)"></div>
-          <div class="official-item-html" v-else>{{ hoveredItem.prop || hoveredItem.name }}</div>
+          <div v-if="hoveredItem.description" v-html="hoveredItem.description"></div>
+          <div v-else>{{ hoveredItem.prop || hoveredItem.name }}</div>
         </div></Teleport
       >
     </main>

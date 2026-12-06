@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { Writer } from './codec.js';
-import { bindingState } from './item-display.js';
 
 export function planMail(items, requests) {
   if (!Array.isArray(requests) || !requests.length || requests.length > 100)
@@ -22,12 +21,11 @@ export function planMail(items, requests) {
     candidates = candidates.filter(
       (i) =>
         i.protected === 0 &&
-        bindingState(i) !== 'bound' &&
         !/不可交易|不可邮寄|不可寄送/.test(i.prop ?? ''),
     );
     const total = candidates.reduce((n, i) => n + i.count, 0);
     if (total < quantity)
-      throw new Error(`「${name}」可用数量 ${total}，不足 ${quantity}（已排除保护/绑定物品）`);
+      throw new Error(`「${name}」可用数量 ${total}，不足 ${quantity}（已排除保护/不可邮寄物品）`);
     let remaining = quantity;
     // 优先取完整的大堆，减少附件格数；规划阶段只修改副本，不改真实背包。
     for (const item of candidates.sort((a, b) => b.count - a.count || a.index - b.index)) {
@@ -97,8 +95,6 @@ export class MailService {
       moves: payload.moves.map(({ instanceId, ...m }) => m),
       letters: Math.ceil(payload.moves.length / 6),
       attachments: payload.moves.length,
-      warning: payload.moves.some(m => bindingState(this.session.items.get(`1:${m.index}`)) === 'unknown')
-        ? '部分物品绑定状态未知，将由游戏服务器判断是否允许邮寄。' : '',
     };
   }
   start(input) {
@@ -159,8 +155,7 @@ export class MailService {
             current.templateId !== move.templateId ||
             current.instanceId !== move.instanceId ||
             current.count < move.count ||
-            current.protected !== 0 ||
-            bindingState(current) === 'bound'
+            current.protected !== 0
           )
             throw new Error(`「${move.name}」位置或数量已变化，请重新规划`);
           const confirmation = s.waitFor(

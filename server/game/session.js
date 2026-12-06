@@ -4,7 +4,6 @@ import { Reader, Writer } from './codec.js';
 import { parseLines, parseRoles, parseInventory, parseItem, plainText } from './parsers.js';
 import { replyHeartbeat } from './heartbeat.js';
 import { Transport } from './transport.js';
-import { bindingState } from './item-display.js';
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 const ERRORS = {
@@ -104,7 +103,6 @@ export class GameSession extends EventEmitter {
           // 保存服务器发来的官方 HTML，tooltip 不另造说明文本。
           description: item.description,
           prop: plainText(item.prop),
-          binding: bindingState(item),
           iconUrl: this.icons?.url(item.image) ?? null,
         })),
       inventoryAt: this.inventoryAt,
@@ -460,12 +458,12 @@ export class GameSession extends EventEmitter {
             : inventory.bags;
         for (const item of inventory.items) {
           const previous = oldItems.get(key(item));
-          // 空说明是协议省略，不应清除同一实例已经取得的绑定信息。
+          // 空说明是协议省略，同一实例更新时保留之前收到的完整详情。
           if (previous?.instanceId === item.instanceId) {
             item.description ||= previous.description;
             item.prop ||= previous.prop;
           }
-          // 批量增量省略保护字段；只有同一实例才可沿用旧值，未知状态不能默认可邮寄。
+          // 批量增量省略保护字段；只有同一实例才沿用旧值。
           if (command === 223 && previous?.instanceId === item.instanceId) {
             item.protected = previous.protected;
             item.linkName = previous.linkName;

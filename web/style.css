@@ -1315,25 +1315,6 @@ textarea {
   font-size: 10px;
   line-height: 12px;
 }
-.binding-badge {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  font-size: 8px;
-  line-height: 13px;
-  border-radius: 3px;
-  padding: 0 3px;
-  background: #d5dbe3;
-  color: #49596d;
-}
-.binding-badge.bound {
-  background: #9d492a;
-  color: #fff6e9;
-}
-.binding-badge.unbound {
-  background: #cbd7e7;
-  color: #2c415d;
-}
 .protected-dot {
   top: 19px;
   color: #9d5b14;
@@ -1570,9 +1551,6 @@ textarea {
   .slot-name {
     font-size: 8px;
   }
-  .binding-badge {
-    font-size: 7px;
-  }
   .log-toolbar {
     flex-wrap: wrap;
   }
@@ -1630,24 +1608,6 @@ textarea {
 .protection-status .button {
   margin-left: auto;
 }
-.binding-badge {
-  font-size: 9px;
-  line-height: 16px;
-  padding: 0 4px;
-  font-weight: 700;
-}
-.binding-badge.bound {
-  background: #b43a50;
-  color: #fff;
-}
-.binding-badge.unbound {
-  background: #d9eaff;
-  color: #1b5da5;
-}
-.binding-badge.unknown {
-  background: #e9dfc9;
-  color: #795519;
-}
 .item-tooltip {
   position: fixed;
   z-index: 1000;
@@ -1675,18 +1635,6 @@ textarea {
   width: 38px;
   height: 38px;
   object-fit: contain;
-}
-.tooltip-binding {
-  padding: 10px 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: #e6c588;
-}
-.tooltip-binding.bound {
-  color: #ff8599;
-}
-.tooltip-binding.unbound {
-  color: #83bdff;
 }
 .tooltip-description {
   white-space: pre-wrap;

@@ -64,16 +64,16 @@ test('旧账号库自动补入游历万家材料预设，不覆盖已有预设',
     ]);
   } finally { x.close(); }
 });
-test('同一实例空说明增量保留已知绑定，不传递给新实例', () => {
+test('同一实例空说明增量保留官方详情，不传递给新实例', () => {
   const s = new GameSession({ registry: {} }); s.startProtection = () => {};
   try {
     s.handle(178, inventoryBytes([sampleItem({ description: '【状态】已绑定' })]));
     s.handle(223, inventoryBytes([sampleItem({ description: '', prop: '' })], true));
-    assert.equal(s.snapshot().items[0].binding, 'bound');
+    assert.equal(s.snapshot().items[0].description, '【状态】已绑定');
     s.handle(36, itemBytes(sampleItem({ description: '', prop: '' })));
-    assert.equal(s.snapshot().items[0].binding, 'bound');
+    assert.equal(s.snapshot().items[0].description, '【状态】已绑定');
     s.handle(223, inventoryBytes([sampleItem({ instanceId: 'new', description: '', prop: '' })], true));
-    assert.equal(s.snapshot().items[0].binding, 'unknown');
+    assert.equal(s.snapshot().items[0].description, '');
   } finally { s.dispose(); }
 });
 function guildPacket(count = 2) {
