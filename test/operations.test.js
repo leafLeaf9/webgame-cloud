@@ -42,10 +42,26 @@ test('账号加密持久化、编辑删除，列表无密码；预设可管理�
     x.settings.savePreset({ ...preset, name: '修改活动' });
     assert.equal(x.settings.presets().at(-1).name, '修改活动');
     x.settings.deletePreset(preset.id);
-    assert.equal(x.settings.presets().length, 1);
+    assert.equal(x.settings.presets().length, 2);
     x.settings.set('batch', { running: true, entries: [{ name: '测试', status: 'sending' }] });
     const recovered = new Settings(x.store, x.directory).get('batch');
     assert.equal(recovered.status, 'interrupted'); assert.equal(recovered.running, false);
+  } finally { x.close(); }
+});
+
+test('旧账号库自动补入游历万家材料预设，不覆盖已有预设', () => {
+  const x = setup();
+  try {
+    x.settings.set('presets', [{ id: 'custom', name: '用户自定义', items: [{ name: '自定义物品', quantity: 7 }] }]);
+    const migrated = new Settings(x.store, x.directory).presets();
+    assert.deepEqual(migrated.find(p => p.id === 'custom').items, [{ name: '自定义物品', quantity: 7 }]);
+    assert.deepEqual(migrated.find(p => p.id === 'travel-wanjia').items, [
+      { name: '铁锭(五等)', quantity: 100 },
+      { name: '雪莲花(五等)', quantity: 750 },
+      { name: '野猫变身卡', quantity: 2 },
+      { name: '寒铁矿石(三等)', quantity: 10 },
+      { name: '何首乌(五等)', quantity: 2100 },
+    ]);
   } finally { x.close(); }
 });
 test('同一实例空说明增量保留已知绑定，不传递给新实例', () => {

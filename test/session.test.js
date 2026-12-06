@@ -204,25 +204,14 @@ test('批量增量保留同一实例的保护字段，新增实例保持未知',
   }
 });
 
-test('连续三格空说明不会停止核对，后续服务器说明能恢复绑定状态', async () => {
+test('物品详情回包保留官方 HTML 原文并按绑定字样更新状态', () => {
   const s = new GameSession({ registry: {} });
-  s.state = 'online'; s.selectedRole = { id: 7 }; s.line = { id: 'line-1' }; s.detailIntervalMs = 0;
-  for (let index = 0; index < 4; index++)
-    s.items.set(`1:${index}`, sampleItem({ index, instanceId: `detail-${index}`, description: '' }));
-  const queried = [];
-  s.send = (_command, writer) => {
-    const r = new Reader(writer.build());
-    assert.equal(r.i32(), 570); r.string(); r.string(); const instanceId = r.string();
-    queried.push(instanceId);
-    queueMicrotask(() => s.handle(569, new Writer().string(instanceId).string('icon').string(
-      instanceId === 'detail-3' ? '【状态】 已绑定' : '',
-    ).build()));
-  };
+  s.items.set('1:0', sampleItem({ description: '' }));
+  const html = "<font size='12'><font color='#00FF00'>已绑定</font><br>说明</font>";
   try {
-    await s.loadItemDetails();
-    assert.deepEqual(queried, ['detail-0', 'detail-1', 'detail-2', 'detail-3']);
-    assert.equal(s.snapshot().items[3].binding, 'bound');
-    assert.equal(s.detailProgress, null);
+    s.handle(569, new Writer().string('test-instance-1').string('icon').string(html).build());
+    assert.equal(s.snapshot().items[0].description, html);
+    assert.equal(s.snapshot().items[0].binding, 'bound');
   } finally { s.dispose(); }
 });
 

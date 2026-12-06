@@ -9,7 +9,6 @@ for (const result of ['success', 'wrong', 'unprotected'])
     const s = new GameSession({ registry: {} });
     s.state = 'online';
     s.inventoryAt = 1;
-    s.loadItemDetails = async () => {};
     const sent = [];
     s.send = (command, writer) => {
       const r = new Reader(writer.build());
@@ -46,7 +45,6 @@ for (const result of ['success', 'wrong', 'unprotected'])
 test('未填写二级密码时保持锁定；验证中退出不恢复为在线', async () => {
   const s = new GameSession({ registry: {} });
   s.state = 'online';
-  s.loadItemDetails = async () => {};
   s.send = () => queueMicrotask(() => s.handle(975, new Writer().string('').build()));
   try {
     await s.unlockProtection('');
@@ -62,7 +60,7 @@ test('未填写二级密码时保持锁定；验证中退出不恢复为在线',
 
 test('服务器明确返回未设置保护密码时视为无需解锁', async () => {
   const s = new GameSession({ registry: {} });
-  s.state = 'online'; s.loadItemDetails = async () => {};
+  s.state = 'online';
   let operationCount = 0;
   s.send = () => {
     operationCount++;

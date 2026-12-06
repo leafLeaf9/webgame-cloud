@@ -1661,8 +1661,6 @@ textarea {
   background: #101f35f5;
   color: #eaf2ff;
   box-shadow: 0 12px 32px #06142566;
-  font-size: 12px;
-  line-height: 1.75;
 }
 .tooltip-heading {
   display: flex;
@@ -1776,5 +1774,9 @@ body, .workspace { background: #edf6ff; }
 .detail-progress { margin: 0 0 12px; color: #246c9c; background: #e6f3ff; border-radius: 6px; padding: 9px 12px; }
 .direct-send { width: 100%; margin: 14px 0; min-height: 46px; font-weight: 600; }
 .global-error { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); z-index: 200; }
+.item-tooltip { background: #51462f; border-color: #8b7850; color: #f1e6ca; padding: 12px 15px; }
+.official-item-html { overflow-wrap: anywhere; white-space: normal; }
+.item-tooltip .official-item-html { max-height: 300px; overflow: auto; }
+.item-tooltip .tooltip-footer { color: #d9c99f; border-color: #766748; }
 .button.danger { background: #bf4258; color: white; border-color: #b2344b; }
 @media (max-width: 700px) { .operations-card { padding: 17px; } .operation-row .grow { width: 100%; } }

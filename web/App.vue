@@ -27,8 +27,6 @@ const page = ref(0);
 const selectedIndex = ref(null);
 const hoveredIndex = ref(null);
 const hoverPosition = ref({ left: 0, top: 0 });
-let hoverTimer;
-const detailRequested = new Set();
 const search = ref('');
 const recipient = ref('');
 const title = ref('物品邮寄');
@@ -141,7 +139,6 @@ function applyState(value) {
 }
 async function login() {
   const payload = { ...credentials.value };
-  detailRequested.clear();
   hideItemTooltip();
   chosenRole.value = '';
   await action(async () => {
@@ -153,7 +150,7 @@ async function login() {
 async function refreshBag() {
   await action(async () => {
     applyState(await api('/state'));
-    notice.value = '已读取最新同步背包，物品变化会自动更新。';
+    notice.value = '已刷新当前背包数据。';
   });
 }
 function addSelected() {
@@ -209,17 +206,7 @@ const bindingLabels = { bound: '已绑定', unbound: '未绑定', unknown: '状�
 function iconFailed(url) {
   brokenIcons.value = new Set([...brokenIcons.value, url]);
 }
-async function querySelectedDetail() {
-  if (!selectedItem.value) return;
-  await action(async () => {
-    const detail = await api('/item/detail', { index: selectedItem.value.index });
-    notice.value = detail.available
-      ? '已取得服务器物品说明。'
-      : '服务器本次返回空说明，暂无法确认绑定状态。';
-  });
-}
 function showItemTooltip(slot, event) {
-  clearTimeout(hoverTimer);
   hoveredIndex.value = slot.item ? slot.index : null;
   if (!slot.item) return;
   const box = event.currentTarget.getBoundingClientRect();
@@ -231,21 +218,9 @@ function showItemTooltip(slot, event) {
     ),
     top: Math.max(12, Math.min(box.top, window.innerHeight - 370)),
   };
-  if (!slot.item.description && isOnline.value && !detailRequested.has(slot.index)) {
-    hoverTimer = setTimeout(async () => {
-      if (hoveredIndex.value !== slot.index) return;
-      detailRequested.add(slot.index);
-      try {
-        await api('/item/detail', { index: slot.index });
-      } catch {
-        detailRequested.delete(slot.index);
-      }
-    }, 450);
-  }
 }
 function hideItemTooltip() {
   hoveredIndex.value = null;
-  clearTimeout(hoverTimer);
 }
 async function retryProtection() {
   await action(async () => {
@@ -299,7 +274,6 @@ onMounted(async () => {
 onUnmounted(() => {
   events?.close();
   clearTimeout(orderTimer);
-  clearTimeout(hoverTimer);
 });
 </script>
 
@@ -508,7 +482,7 @@ onUnmounted(() => {
                   <h2>角色背包</h2>
                 </div>
                 <button class="text-button" :disabled="!isOnline || loading" @click="refreshBag">
-                  同步视图 ↻
+                  刷新背包 ↻
                 </button>
               </div>
               <div class="bag-toolbar">
@@ -523,9 +497,6 @@ onUnmounted(() => {
                 </div>
                 <span class="bag-dimension">6 × 6 / 页</span>
               </div>
-              <p v-if="state.detailProgress" class="detail-progress">
-                正在逐格核对物品说明与绑定状态：{{ state.detailProgress.completed }} / {{ state.detailProgress.total }}
-              </p>
               <div class="page-tabs" role="tablist" aria-label="背包页码">
                 <button
                   v-for="p in 6"
@@ -601,19 +572,8 @@ onUnmounted(() => {
                   >
                     加入邮寄 +
                   </button>
-                  <button
-                    class="text-button"
-                    :disabled="!isOnline || state.busy"
-                    @click="querySelectedDetail"
-                  >
-                    查询说明 ↻
-                  </button>
                 </div>
-                <p>
-                  {{ bindingLabels[selectedItem.binding] }} · {{ selectedItem.prop || '无附加属性'
-                  }}{{ selectedItem.protected ? ' · 受保护' : '' }}
-                </p>
-                <p class="description">{{ selectedItem.description }}</p>
+                <div class="description official-item-html" v-html="selectedItem.description"></div>
               </div>
               <div v-else class="bag-hint">
                 <span>↖</span> 点击物品查看详情，或将物品加入邮寄清单。
@@ -831,26 +791,8 @@ onUnmounted(() => {
           role="tooltip"
           :style="{ left: hoverPosition.left + 'px', top: hoverPosition.top + 'px' }"
         >
-          <div class="tooltip-heading">
-            <img
-              v-if="hoveredItem.iconUrl && !brokenIcons.has(hoveredItem.iconUrl)"
-              :src="hoveredItem.iconUrl"
-              alt=""
-            /><strong>{{ hoveredItem.name }}</strong>
-          </div>
-          <div class="tooltip-binding" :class="hoveredItem.binding">
-            【状态】{{ bindingLabels[hoveredItem.binding]
-            }}<span v-if="hoveredItem.protected"> · 受保护</span>
-          </div>
-          <p class="tooltip-description">
-            {{ hoveredItem.description || hoveredItem.prop || '正在读取服务器物品说明…' }}
-          </p>
-          <p v-if="hoveredItem.binding === 'unknown'" class="tooltip-pending">
-            服务器未提供绑定说明，不能据此认定未绑定
-          </p>
-          <div class="tooltip-footer">
-            数量 {{ formatCount(hoveredItem.count) }} · 第 {{ hoveredItem.index + 1 }} 格
-          </div>
+          <div class="official-item-html" v-if="hoveredItem.description" v-html="hoveredItem.description"></div>
+          <div class="official-item-html" v-else>{{ hoveredItem.prop || hoveredItem.name }}</div>
         </div></Teleport
       >
     </main>

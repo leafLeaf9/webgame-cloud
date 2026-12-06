@@ -97,10 +97,6 @@ export function createApplication({
     }),
   );
   app.post(
-    '/api/item/detail',
-    safe(async (req, res) => res.json(await session.queryItemDetail(req.body.index))),
-  );
-  app.post(
     '/api/login',
     safe(async (req, res) => {
       await session.login(req.body);

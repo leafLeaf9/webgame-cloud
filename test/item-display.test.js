@@ -4,13 +4,14 @@ import { bindingState, iconKey } from '../server/game/item-display.js';
 import { planMail } from '../server/game/mail.js';
 import { sampleItem } from './helpers.js';
 
-test('绑定状态按官方状态字段判断，未绑定不会误判为绑定', () => {
+test('绑定状态直接按服务器 HTML 的中文状态字样判断，未绑定优先', () => {
   assert.equal(
     bindingState({ description: '【状态】 <font>已绑定</font>\n【描述】药品' }),
     'bound',
   );
-  assert.equal(bindingState({ description: '【状态】 未绑定\n【描述】绑定后可使用' }), 'unbound');
-  assert.equal(bindingState({ prop: '该物品为绑定状态' }), 'bound');
+  assert.equal(bindingState({ description: '【状态】 未绑定\n【描述】已绑定后可使用' }), 'unbound');
+  assert.equal(bindingState({ prop: '该物品已绑定' }), 'bound');
+  assert.equal(bindingState({ description: '该物品绑定后可使用' }), 'unknown');
   assert.equal(bindingState({ description: '商品' }), 'unknown');
   const bound = sampleItem({ description: '【状态】 已绑定\n【描述】商品' });
   assert.throws(() => planMail([bound], [{ name: bound.name, quantity: 1 }]), /不足/);

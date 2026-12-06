@@ -38,9 +38,6 @@ export class GameSession extends EventEmitter {
   token = '';
   autoHighest = true;
   preferredLine = null;
-  detailLoading = false;
-  detailProgress = null;
-  detailIntervalMs = 1500;
   protection = { status: 'unknown', message: '登录后检查二级保护' };
   #protectionPassword = '';
   protectionStarted = false;
@@ -104,7 +101,8 @@ export class GameSession extends EventEmitter {
         .filter((i) => [1, 110].includes(i.bagId))
         .map(({ instanceId, ...item }) => ({
           ...item,
-          description: plainText(item.description),
+          // 保存服务器发来的官方 HTML，tooltip 不另造说明文本。
+          description: item.description,
           prop: plainText(item.prop),
           binding: bindingState(item),
           iconUrl: this.icons?.url(item.image) ?? null,
@@ -116,7 +114,6 @@ export class GameSession extends EventEmitter {
       packetCount: this.packetCount,
       busy: this.busy,
       batchRunning: Boolean(this.batchRunning),
-      detailProgress: this.detailProgress,
       mailStatus: this.mailStatus,
     };
   }
@@ -311,7 +308,6 @@ export class GameSession extends EventEmitter {
       password = '';
       if (generation === this.generation) {
         this.update();
-        void this.loadItemDetails();
       }
     }
   }
@@ -321,84 +317,6 @@ export class GameSession extends EventEmitter {
     const password = this.#protectionPassword;
     this.#protectionPassword = '';
     void this.unlockProtection(password);
-  }
-  async loadItemDetails() {
-    if (this.detailLoading || !this.selectedRole || !this.line || this.state !== 'online') return;
-    const generation = this.generation;
-    this.detailLoading = true;
-    try {
-      const items = [...this.items.values()].filter(
-        (item) => item.bagId === 1 && bindingState(item) === 'unknown',
-      );
-      let empty = 0;
-      let completed = 0;
-      this.detailProgress = { completed, total: items.length };
-      this.update();
-      // 官方“查看物品链接”接口可只读取得实例说明；逐个请求，避免同时冲击服务器。
-      for (const item of items) {
-        await new Promise((resolve) => setTimeout(resolve, this.detailIntervalMs));
-        if (generation !== this.generation || this.state !== 'online' || this.busy) break;
-        const response = this.waitFor(
-          'item-detail',
-          (event) => event.instanceId === item.instanceId,
-          5000,
-        );
-        try {
-          this.send(
-            181,
-            new Writer()
-              .i32(570)
-              .string(this.line.id)
-              .string(String(this.selectedRole.id))
-              .string(item.instanceId),
-          );
-          const detail = await response.promise;
-          if (bindingState(item) === 'unknown') empty++;
-          completed++;
-          this.detailProgress = { completed, total: items.length };
-          this.update();
-        } catch (error) {
-          response.cancel();
-          this.log('warn', `物品说明暂未加载：${error.message}`);
-          break;
-        }
-      }
-      if (empty)
-        this.log('info', `物品说明查询完成：${completed}/${items.length} 格已核对，服务器对 ${empty} 格未返回说明`);
-    } finally {
-      this.detailLoading = false;
-      this.detailProgress = null;
-      this.update();
-    }
-  }
-  async queryItemDetail(index) {
-    if (this.state !== 'online' || this.busy) throw new Error('请在角色在线且未邮寄时查询');
-    if (this.detailLoading) throw new Error('正在读取物品说明，请稍后查询');
-    if (Date.now() - (this.lastDetailQuery || 0) < 1500)
-      throw new Error('物品说明查询间隔需大于 1.5 秒');
-    const item = this.items.get(`1:${Number(index)}`);
-    if (!item || !this.selectedRole || !this.line) throw new Error('物品不存在');
-    this.lastDetailQuery = Date.now();
-    const response = this.waitFor(
-      'item-detail',
-      (value) => value.instanceId === item.instanceId,
-      5000,
-    );
-    try {
-      this.send(
-        181,
-        new Writer()
-          .i32(570)
-          .string(this.line.id)
-          .string(String(this.selectedRole.id))
-          .string(item.instanceId),
-      );
-      const detail = await response.promise;
-      return { binding: bindingState(item), available: Boolean(detail.description) };
-    } catch (error) {
-      response.cancel();
-      throw error;
-    }
   }
   async chooseLine(id) {
     if (this.state !== 'lines' || !this.token) throw new Error('请先完成账号登录');

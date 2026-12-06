@@ -6,6 +6,16 @@ export const DEFAULT_EVENT = {
   id: 'wanjia', name: '万家灯火材料',
   items: [{ name: '雪莲花(五等)', quantity: 10500 }, { name: '活灵芝(五等)', quantity: 1400 }],
 };
+export const TRAVEL_EVENT = {
+  id: 'travel-wanjia', name: '游历万家材料',
+  items: [
+    { name: '铁锭(五等)', quantity: 100 },
+    { name: '雪莲花(五等)', quantity: 750 },
+    { name: '野猫变身卡', quantity: 2 },
+    { name: '寒铁矿石(三等)', quantity: 10 },
+    { name: '何首乌(五等)', quantity: 2100 },
+  ],
+};
 
 /** 账号密文保存在本机数据库；密钥独立存放在 data，发行包禁止携带整个 data。 */
 export class Settings {
@@ -20,7 +30,9 @@ export class Settings {
       writeFileSync(keyFile, this.key, { flag: 'wx', mode: 0o600 });
     }
     if (this.key.length !== 32) throw new Error('账号库密钥损坏，请恢复 data/accounts.key');
-    if (!this.get('presets')) this.set('presets', [DEFAULT_EVENT]);
+    const presets = this.get('presets');
+    if (!presets) this.set('presets', [DEFAULT_EVENT, TRAVEL_EVENT]);
+    else if (!presets.some(p => p.id === TRAVEL_EVENT.id)) this.set('presets', [...presets, TRAVEL_EVENT]);
     const batch = this.get('batch');
     if (batch?.running) {
       batch.running = false;

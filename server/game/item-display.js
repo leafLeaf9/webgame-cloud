@@ -1,11 +1,8 @@
-import { plainText } from './parsers.js';
-
-/** 状态来自官方描述；先匹配“未绑定”，避免被“绑定”子串误判。 */
+/** 官方说明是 HTML；先判断“未绑定”，避免其中的“已绑定”子串造成误判。 */
 export function bindingState(item) {
-  const text = plainText(`${item.description ?? ''}\n${item.prop ?? ''}`);
-  const status = text.match(/【状态】\s*([^\n【]+)/)?.[1] ?? text;
-  if (/未绑定|非绑定/.test(status)) return 'unbound';
-  if (/已绑定|绑定状态|^\s*绑定\s*$/.test(status)) return 'bound';
+  const text = `${item.description ?? ''}\n${item.prop ?? ''}`;
+  if (text.includes('未绑定')) return 'unbound';
+  if (text.includes('已绑定')) return 'bound';
   return 'unknown';
 }
 
