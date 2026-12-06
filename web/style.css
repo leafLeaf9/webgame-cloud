@@ -1724,6 +1724,9 @@ body, .workspace { background: #edf6ff; }
 .global-error { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); z-index: 200; }
 .item-tooltip { background: #51462f; border-color: #8b7850; color: #f1e6ca; padding: 12px 15px; }
 .official-item-html { overflow-wrap: anywhere; white-space: normal; }
+/* Flash 的 size 是像素；浏览器将 font[size] 当作 1–7 档字号，需要在说明区域覆盖。 */
+.official-item-html font[size="12"] { font-size: 12px; }
+.official-item-html font[size="14"] { font-size: 14px; }
 .item-tooltip .official-item-html { max-height: 300px; overflow: auto; }
 .item-tooltip .tooltip-footer { color: #d9c99f; border-color: #766748; }
 .button.danger { background: #bf4258; color: white; border-color: #b2344b; }

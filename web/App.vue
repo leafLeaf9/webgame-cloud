@@ -561,7 +561,7 @@ onUnmounted(() => {
                     加入邮寄 +
                   </button>
                 </div>
-                <div class="description" v-html="selectedItem.description"></div>
+                <div class="description official-item-html" v-html="selectedItem.description"></div>
               </div>
               <div v-else class="bag-hint">
                 <span>↖</span> 点击物品查看详情，或将物品加入邮寄清单。
@@ -778,7 +778,7 @@ onUnmounted(() => {
           role="tooltip"
           :style="{ left: hoverPosition.left + 'px', top: hoverPosition.top + 'px' }"
         >
-          <div v-if="hoveredItem.description" v-html="hoveredItem.description"></div>
+          <div class="official-item-html" v-if="hoveredItem.description" v-html="hoveredItem.description"></div>
           <div v-else>{{ hoveredItem.prop || hoveredItem.name }}</div>
         </div></Teleport
       >
