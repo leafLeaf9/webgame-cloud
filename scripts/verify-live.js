@@ -3,8 +3,8 @@ import { Registry } from '../server/game/registry.js';
 import { GameSession } from '../server/game/session.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 
-const username = process.env.TIANSHU_USERNAME;
-const password = process.env.TIANSHU_PASSWORD;
+const username = process.env.WEBGAME_USERNAME;
+const password = process.env.WEBGAME_PASSWORD;
 if (!username || !password) throw new Error('请通过环境变量提供测试账号，勿把凭据写入源码');
 const session = new GameSession({ registry: new Registry() });
 const summary = {

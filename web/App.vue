@@ -279,8 +279,8 @@ onUnmounted(() => {
 <template>
   <div class="workspace">
     <aside class="rail">
-      <a class="brand" href="/" aria-label="天书云首页"
-        ><span class="brand-mark">天</span><span>天书云<small>TIANSHU CLOUD</small></span></a
+      <a class="brand" href="/" aria-label="云首页"
+        ><span class="brand-mark">天</span><span>云<small>WEBGAME CLOUD</small></span></a
       >
       <div class="rail-label">角色工作台</div>
       <a href="#connection" class="rail-link"><span>01</span> 连接与角色</a>
@@ -769,7 +769,7 @@ onUnmounted(() => {
         </aside>
       </div>
       <footer class="page-footer">
-        天书云 · 轻量角色工作台<span>连接由本机服务维护，关闭网页不会退出游戏。</span>
+        云 · 轻量角色工作台<span>连接由本机服务维护，关闭网页不会退出游戏。</span>
       </footer>
       <Teleport to="body"
         ><div

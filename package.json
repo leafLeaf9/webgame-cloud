@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "天书奇谈轻量网页管理工具：登录、背包与物品邮寄",
+  "description": "轻量网页管理工具：登录、背包与物品邮寄",
   "engines": {
     "node": ">=22.13.0"
   },

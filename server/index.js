@@ -233,7 +233,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT || 3210);
   // 本版本是单机工作台，不开放公网管理入口。
   const server = app.listen(port, '127.0.0.1', () =>
-    console.log(`天书云已启动：http://127.0.0.1:${port}`),
+    console.log(`云已启动：http://127.0.0.1:${port}`),
   );
   server.on('error', (error) => {
     console.error(`启动失败：${error.message}`);
