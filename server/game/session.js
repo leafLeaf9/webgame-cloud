@@ -5,6 +5,7 @@ import { parseLines, parseRoles, parseInventory, parseItem, plainText } from './
 import { replyHeartbeat } from './heartbeat.js';
 import { Transport } from './transport.js';
 import { DailyActions } from './daily.js';
+import { RoleRecords } from './records.js';
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 const ERRORS = {
@@ -50,6 +51,7 @@ export class GameSession extends EventEmitter {
     this.registry = registry;
     this.icons = icons;
     this.daily = new DailyActions(this);
+    this.records = new RoleRecords(this);
     this.transportFactory = transportFactory;
     this.watchdog = setInterval(() => {
       if (
@@ -461,10 +463,47 @@ export class GameSession extends EventEmitter {
           this.phaseTimer.unref();
         }
         break;
+      case 20:
+      case 28:
+      case 39:
+      case 57:
+      case 58:
+      case 61:
+      case 62:
+      case 63:
+      case 75:
+      case 76:
+      case 79:
+      case 80:
+      case 81:
+      case 93:
+      case 107:
+      case 113:
+      case 114:
+      case 122:
+      case 142:
+      case 184:
+      case 185:
+      case 186:
+      case 187:
+      case 188:
+      case 224:
+      case 673:
+        this.records.handle(command, r);
+        break;
       case 22:
       case 85:
       case 167:
       case 168:
+      case 240:
+      case 241:
+      case 694:
+      case 714:
+      case 744:
+      case 749:
+      case 750:
+      case 891:
+      case 977:
       case 938:
       case 939:
         this.daily.handle(command, r);

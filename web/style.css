@@ -1731,3 +1731,86 @@ body, .workspace { background: #edf6ff; }
 .item-tooltip .tooltip-footer { color: #d9c99f; border-color: #766748; }
 .button.danger { background: #bf4258; color: white; border-color: #b2344b; }
 @media (max-width: 700px) { .operations-card { padding: 17px; } .operation-row .grow { width: 100%; } }
+
+/* 功能区使用同一工作面，窄窗口让菜单换行，保留背包每行六格。 */
+.compact main { margin: 0 auto; width: 100%; max-width: 1680px; padding: 0 14px 12px; }
+.console-head, .tool-menu { display: flex; align-items: center; flex-wrap: wrap; }
+.console-head { gap: 6px 14px; padding: 9px 2px; font-size: 13px; color: #456784; }
+.console-head h1 { display: flex; align-items: center; gap: 7px; font-size: 17px; color: #204574; letter-spacing: 1px; }
+.console-head h1 span { background: #2168ae; color: white; padding: 4px 6px; border-radius: 7px; }
+.console-head .status-pill { padding: 4px 8px; }
+.tool-menu { gap: 3px; padding: 4px; background: #fff; border: 1px solid #c5def5; border-radius: 8px; }
+.tool-menu button, .destinations button {
+  background: #eff7ff;
+  color: #265781;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.tool-menu button:hover, .destinations button:hover:not(:disabled) { background: #d6eaff; }
+.tool-menu button[aria-pressed="true"], .destinations button[aria-pressed="true"] {
+  background: #206ab6;
+  color: white;
+}
+.tool-menu b {
+  margin-left: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  border-radius: 8px;
+  background: #bc3b51;
+  color: white;
+}
+.compact .dashboard-grid {
+  grid-template-columns: minmax(0, 1fr) clamp(316px, 26vw, 390px);
+  gap: 10px;
+  margin-top: 10px;
+}
+.compact .content-grid { grid-template-columns: minmax(0, 1fr); }
+.compact .card { padding: 14px; border-radius: 9px; margin: 0 0 10px; font-size: 13px; }
+.compact .section-title { gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+.compact .section-title .operation-row { margin: 0; }
+.compact .section-number { display: none; }
+.compact h2 { font-size: 15px; }
+.compact .button, .compact input:not([type="checkbox"]), .compact select, .compact textarea {
+  min-height: 31px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.compact .exit-button { min-width: 72px; }
+.compact label { gap: 4px; }
+.compact .check input { min-height: 0; }
+.compact .operation-row, .compact .role-row { gap: 7px; margin: 8px 0; }
+.compact .login-grid { gap: 9px; align-items: end; }
+.compact .connection-footer { padding-top: 8px; margin-top: 10px; }
+.compact .table-scroll { margin: 9px 0 0; max-height: max(320px, calc(100vh - 265px)); }
+.compact .table-scroll th { position: sticky; top: 0; }
+.compact .table-scroll th, .compact .table-scroll td { padding: 7px 9px; }
+.compact .wrap { white-space: normal; min-width: 160px; }
+.compact .log-toolbar { gap: 6px; margin-bottom: 6px; }
+.compact .log-filters { gap: 1px; }
+.compact .log-filters button { padding: 4px; }
+.compact .log-panel { height: max(320px, calc(100vh - 307px)); max-height: none; }
+.compact .log-entry { padding: 6px 0; }
+.compact .activity-column { top: 8px; }
+.compact .page-footer { margin: 0; padding: 6px 0; }
+.compact .bag-grid { gap: 4px; }
+.compact .bag-slot { height: 70px; }
+.compact .bag-slot img { max-height: 38px; }
+.compact .inline-warning, .compact .inline-notice { padding: 7px 10px; margin: 6px 0; }
+@media (min-width: 1140px) {
+  .compact .login-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 880px) {
+  .compact main { padding: 0 7px 8px; }
+  .compact .dashboard-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .compact .activity-column { position: static; grid-row: auto; }
+  .compact .log-panel { height: 220px; min-height: 0; }
+  .compact .log-toolbar { flex-wrap: wrap; }
+  .compact .log-toolbar input { width: 100%; }
+  .compact .card { padding: 10px; }
+  .tool-menu button { padding: 5px 8px; }
+  .compact .bag-slot { height: 62px; }
+}
