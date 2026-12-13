@@ -141,6 +141,15 @@ export function createApplication({
   app.get('/api/presets', (req, res) => res.json(settings.presets()));
   app.post('/api/presets', safe(async (req, res) => res.json(settings.savePreset(req.body))));
   app.delete('/api/presets/:id', safe(async (req, res) => res.json(settings.deletePreset(req.params.id))));
+  const daily = session.daily;
+  app.post('/api/daily/status', safe(async (req, res) => res.json(await daily.refreshCheckIn())));
+  app.post('/api/daily/check-in', safe(async (req, res) => res.json(await daily.checkIn())));
+  app.post('/api/daily/maps', safe(async (req, res) => res.json(await daily.refreshMaps())));
+  app.post('/api/daily/teleport', safe(async (req, res) => res.json(await daily.teleport(req.body.id))));
+  app.post('/api/daily/cancel', safe(async (req, res) => {
+    daily.cancel();
+    res.json({ ok: true });
+  }));
   app.get('/api/guild', (req, res) => res.json(guild.snapshot()));
   app.post('/api/guild/refresh', safe(async (req, res) => res.json(await guild.refresh())));
   app.get('/api/guild/export', safe(async (req, res) => {

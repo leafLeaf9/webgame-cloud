@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import Operations from './Operations.vue';
+import Daily from './Daily.vue';
 
 const state = ref({ state: 'disconnected', items: [], roles: [], lines: [], unlockedSlots: 0 });
 const logs = ref([]);
@@ -284,6 +285,7 @@ onUnmounted(() => {
       >
       <div class="rail-label">角色工作台</div>
       <a href="#connection" class="rail-link"><span>01</span> 连接与角色</a>
+      <a href="#daily" class="rail-link"><span>08</span> 签到与传送</a>
       <a href="#inventory" class="rail-link"><span>02</span> 角色背包</a>
       <a href="#mail" class="rail-link"><span>03</span> 自定义邮寄</a>
       <a href="#logs" class="rail-link"><span>04</span> 实时日志</a>
@@ -473,6 +475,7 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <Daily :api="api" :state="state" />
           <div class="content-grid">
             <section id="inventory" class="card inventory-card">
               <div class="section-title">

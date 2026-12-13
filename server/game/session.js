@@ -4,6 +4,7 @@ import { Reader, Writer } from './codec.js';
 import { parseLines, parseRoles, parseInventory, parseItem, plainText } from './parsers.js';
 import { replyHeartbeat } from './heartbeat.js';
 import { Transport } from './transport.js';
+import { DailyActions } from './daily.js';
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 const ERRORS = {
@@ -48,6 +49,7 @@ export class GameSession extends EventEmitter {
     super();
     this.registry = registry;
     this.icons = icons;
+    this.daily = new DailyActions(this);
     this.transportFactory = transportFactory;
     this.watchdog = setInterval(() => {
       if (
@@ -93,6 +95,7 @@ export class GameSession extends EventEmitter {
       selectedRole: this.selectedRole,
       autoHighest: this.autoHighest,
       protection: this.protection,
+      daily: this.daily.state,
       bags: this.bags,
       unlockedSlots: Math.max(0, Math.min(216, bag?.unlocked ?? 0)),
       // 实例标识只在服务器内用于邮寄核对，网页无需持有。
@@ -457,6 +460,14 @@ export class GameSession extends EventEmitter {
           }, 2000);
           this.phaseTimer.unref();
         }
+        break;
+      case 22:
+      case 85:
+      case 167:
+      case 168:
+      case 938:
+      case 939:
+        this.daily.handle(command, r);
         break;
       case 33:
       case 178:
