@@ -141,6 +141,45 @@ export function createApplication({
   app.get('/api/presets', (req, res) => res.json(settings.presets()));
   app.post('/api/presets', safe(async (req, res) => res.json(settings.savePreset(req.body))));
   app.delete('/api/presets/:id', safe(async (req, res) => res.json(settings.deletePreset(req.params.id))));
+  const daily = session.daily;
+  app.post('/api/daily/run', safe(async (req, res) => {
+    res.json(await daily.runSelected(req.body.actions, req.body.roleId));
+  }));
+  app.post('/api/daily/stop', (req, res) => {
+    daily.stopSelected();
+    res.json({ ok: true });
+  });
+  app.post('/api/daily/status', safe(async (req, res) => res.json(await daily.refreshCheckIn())));
+  app.post('/api/daily/check-in', safe(async (req, res) => res.json(await daily.checkIn())));
+  app.post('/api/daily/fashion', safe(async (req, res) => res.json(await daily.fashion())));
+  app.post('/api/daily/login-gift', safe(async (req, res) => res.json(await daily.loginGift())));
+  app.post('/api/daily/event', safe(async (req, res) => res.json(await daily.event())));
+  app.post('/api/daily/event-gift', safe(async (req, res) => res.json(await daily.eventGift())));
+  app.post('/api/daily/online-gift', safe(async (req, res) => res.json(await daily.onlineGift())));
+  app.post('/api/daily/wish', safe(async (req, res) => res.json(await daily.wish())));
+  app.post('/api/daily/wish-gift', safe(async (req, res) => res.json(await daily.wishGift())));
+  app.post('/api/daily/liveness', safe(async (req, res) => res.json(await daily.liveness())));
+  app.post('/api/daily/liveness-gift', safe(async (req, res) => res.json(await daily.livenessGift(req.body.id))));
+  app.post('/api/daily/activities', safe(async (req, res) => res.json(await daily.activities())));
+  app.post('/api/daily/bosses', safe(async (req, res) => res.json(await daily.bosses())));
+  app.post('/api/gather', safe(async (req, res) => res.json(await session.records.gather(req.body))));
+  app.post('/api/npc/talk', safe(async (req, res) => res.json(await session.records.talk(req.body))));
+  app.post('/api/npc/respond', safe(async (req, res) => res.json(await session.records.respond(req.body))));
+  app.post('/api/pet', safe(async (req, res) => res.json(await session.records.pet(req.body))));
+  app.post('/api/group', safe(async (req, res) => res.json(await session.records.group(req.body))));
+  app.get('/api/skills', (req, res) => res.json(session.records.skills));
+  app.post('/api/inbox', safe(async (req, res) => res.json(await daily.inbox())));
+  app.post('/api/inbox/read', safe(async (req, res) => {
+    res.json(await session.records.read(req.body.id, req.body.box));
+  }));
+  app.post('/api/world', safe(async (req, res) => res.json(await daily.world())));
+  app.post('/api/world/detail', safe(async (req, res) => res.json(await daily.mapDetail(req.body.id))));
+  app.post('/api/daily/maps', safe(async (req, res) => res.json(await daily.refreshMaps())));
+  app.post('/api/daily/teleport', safe(async (req, res) => res.json(await daily.teleport(req.body.id))));
+  app.post('/api/daily/cancel', safe(async (req, res) => {
+    daily.cancel();
+    res.json({ ok: true });
+  }));
   app.get('/api/guild', (req, res) => res.json(guild.snapshot()));
   app.post('/api/guild/refresh', safe(async (req, res) => res.json(await guild.refresh())));
   app.get('/api/guild/export', safe(async (req, res) => {
@@ -169,6 +208,7 @@ export function createApplication({
     res.flushHeaders();
     clients.add(res);
     res.write('event: state\ndata: ' + JSON.stringify(session.snapshot()) + '\n\n');
+    res.write('event: records\ndata: ' + JSON.stringify(session.records.data) + '\n\n');
     const lastId = Number(req.get('last-event-id') ?? req.query.after ?? 0);
     if (Number.isSafeInteger(lastId) && lastId >= 0)
       for (const log of session.logs.filter((l) => l.id > lastId))
@@ -193,6 +233,16 @@ export function createApplication({
       }, 100);
   });
   session.on('log', (log) => broadcast('log', log));
+  // 任务与活动文本较多，仅在数据变化时推送，登录时合并连续回包。
+  let recordsTimer;
+  session.on('records', () => {
+    if (!recordsTimer && clients.size) {
+      recordsTimer = setTimeout(() => {
+        recordsTimer = null;
+        broadcast('records', session.records.data);
+      }, 100);
+    }
+  });
   const keepalive = setInterval(() => {
     for (const client of clients) client.write(': keepalive\n\n');
   }, 15000);
@@ -220,6 +270,7 @@ export function createApplication({
   });
   const close = () => {
     clearTimeout(timer);
+    clearTimeout(recordsTimer);
     clearInterval(keepalive);
     for (const client of clients) client.end();
     session.dispose();

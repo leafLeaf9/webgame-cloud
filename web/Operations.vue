@@ -87,17 +87,22 @@ const statusLabel = status => ({ pending: '待发送', sending: '正在发送', 
     <div class="section-title"><div><span class="section-number">05</span><h2>本机账号库</h2></div><button class="text-button" @click="manage = !manage">{{ manage ? '收起管理' : '管理账号' }}</button></div>
     <div class="operation-row">
       <select v-model="accountId" :disabled="state.state !== 'disconnected'" @change="selectAccount">
-        <option value="">选择已登录账号，或在上方输入新账号</option>
+        <option value="">选择已登录账号，或在下方输入新账号</option>
         <option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.serverCode.toUpperCase() }} · {{ account.username }}</option>
       </select><button class="button secondary" :disabled="working" @click="run(refreshAccounts)">刷新</button>
     </div>
     <div v-if="manage" class="account-management">
-      <p>选择账号会将资料填入上方登录表单，可修改后保存。密码在本机加密保存；data 下的密钥与数据库应一并妥善保管。</p>
-      <div class="operation-row"><button class="button secondary" :disabled="working || !credentials.password" @click="saveAccount">保存上方账号资料</button><button class="button danger" :disabled="!accountId || working" @click="removeAccount">删除所选账号</button></div>
+      <p>选择账号会将资料填入下方登录表单，可修改后保存。密码在本机加密保存，请妥善保管 data 下的密钥与数据库。</p>
+      <div class="operation-row">
+        <button class="button secondary" :disabled="working || !credentials.password" @click="saveAccount">
+          保存账号资料
+        </button>
+        <button class="button danger" :disabled="!accountId || working" @click="removeAccount">删除所选账号</button>
+      </div>
     </div>
   </section>
 
-  <section v-if="mode !== 'accounts'" id="batch" class="card operations-card">
+  <section v-if="mode !== 'accounts'" v-show="mode === 'batch'" id="batch" class="card operations-card">
     <div class="section-title"><div><span class="section-number">06</span><h2>活动批量邮寄</h2></div><span class="tag">逐人确认 · 间隔可调</span></div>
     <div class="operation-row">
       <label class="grow">活动预设<select v-model="eventId" :disabled="batch.running"><option v-for="event in presets" :key="event.id" :value="event.id">{{ event.name }}</option></select></label>
@@ -119,7 +124,7 @@ const statusLabel = status => ({ pending: '待发送', sending: '正在发送', 
     <div v-if="batch.id" class="batch-progress"><strong>{{ batch.message }}</strong><p>成功 {{ successCount }} / {{ batch.entries.length }}</p><div class="table-scroll batch-results"><table><thead><tr><th>收件人</th><th>结果</th><th>详情</th></tr></thead><tbody><tr v-for="entry in batch.entries" :key="entry.name"><td>{{ entry.name }}</td><td>{{ statusLabel(entry.status) }}</td><td>{{ entry.detail || '—' }}</td></tr></tbody></table></div></div>
   </section>
 
-  <section v-if="mode !== 'accounts'" id="guild" class="card operations-card">
+  <section v-if="mode !== 'accounts'" v-show="mode === 'guild'" id="guild" class="card operations-card">
     <div class="section-title"><div><span class="section-number">07</span><h2>帮会成员</h2></div><div class="operation-row"><button class="button secondary" :disabled="guildLoading || state.state !== 'online'" @click="refreshGuild">{{ guildLoading ? '正在读取完整成员…' : '读取 / 刷新帮会' }}</button><a v-if="guild.data && state.state === 'online'" class="button primary" href="/api/guild/export" download>导出完整 Excel</a></div></div>
     <p v-if="!guild.data">登录后读取帮会信息。官方协议一次返回全部成员，界面每页显示 50 人；重复请求间隔至少 1 秒。</p>
     <div v-if="guild.error" class="inline-warning">{{ guild.error }}</div>

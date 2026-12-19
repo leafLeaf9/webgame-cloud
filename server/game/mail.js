@@ -64,6 +64,9 @@ export class MailService {
     if (requireProtection && s.protection.status !== 'unlocked')
       throw new Error('请先成功解锁二级保护，再执行邮寄');
     if (s.busy) throw new Error('已有邮寄任务执行中');
+    if (s.daily?.state.pending) {
+      throw new Error('请等待签到或传送操作完成');
+    }
     if (this.store.unresolved()) throw new Error('存在结果待确认任务，请先核对并处理历史任务');
     if ([...s.items.values()].some((i) => i.bagId === 110))
       throw new Error('邮件附件区已有物品，请先在官方客户端检查并清理');

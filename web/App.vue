@@ -1,6 +1,45 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import Operations from './Operations.vue';
+import Daily from './Daily.vue';
+import Records from './Records.vue';
+import Character from './Character.vue';
+import Explore from './Explore.vue';
+
+const gauges = [['hp', '生命'], ['mp', '法力'], ['sp', '怒气'], ['exp', '经验']];
+
+const panels = [
+  ['connection', '登录'], ['character', '角色'], ['pets', '宠物'], ['skills', '技能'], ['inventory', '背包'],
+  ['daily', '每日签到'], ['live', '活跃度'], ['activities', '活动'], ['tasks', '已接任务'], ['routines', '日常任务'],
+  ['available', '可接任务'], ['resources', '采集点'], ['world', '世界地图'],
+  ['travel', '地图传送'], ['npcs', 'NPC'], ['bosses', '首领'],
+  ['inbox', '收件箱'], ['mail', '写邮件'], ['batch', '批量邮寄'], ['friends', '好友'], ['group', '队伍'], ['guild', '帮会'],
+];
+const panel = ref('connection');
+const dailyPanel = ref(null);
+const records = ref({});
+const unread = computed(() => records.value.letters?.filter(row => !row.read && row.box !== 1).length || 0);
+
+function openPanel(key) {
+  panel.value = key;
+  hideItemTooltip();
+  notice.value = '';
+  error.value = '';
+  window.scrollTo(0, 0);
+}
+
+function writeTo(name) {
+  if (recipient.value && recipient.value !== name && !confirm('将当前收件人改为「' + name + '」？')) {
+    return;
+  }
+  recipient.value = name;
+  openPanel('mail');
+}
+
+function locateMap(id) {
+  openPanel('travel');
+  dailyPanel.value.locate(id);
+}
 
 const state = ref({ state: 'disconnected', items: [], roles: [], lines: [], unlockedSlots: 0 });
 const logs = ref([]);
@@ -125,7 +164,16 @@ async function action(fn) {
   }
 }
 function applyState(value) {
-  if (value.state === 'disconnected') hideItemTooltip();
+  if (value.state === 'disconnected') {
+    hideItemTooltip();
+    records.value = {};
+  }
+  if (value.state === 'online' && state.value.state !== 'online' && panel.value === 'connection') {
+    openPanel('daily');
+  }
+  if (value.state === 'roles' && state.value.state !== 'roles') {
+    openPanel('connection');
+  }
   state.value = value;
   if (!chosenRole.value && value.roles.length)
     chosenRole.value = String([...value.roles].sort((a, b) => b.level - a.level)[0].id);
@@ -160,6 +208,7 @@ function addSelected() {
   const next = { name: item.name, quantity: 1, templateId: item.templateId };
   if (empty) Object.assign(empty, next);
   else rows.value.push(next);
+  notice.value = `已加入「${item.name}」，可在“写邮件”中调整数量。`;
 }
 function syncTemplate(row) {
   row.templateId = '';
@@ -261,6 +310,9 @@ onMounted(async () => {
       connected.value = false;
     };
     events.addEventListener('state', (event) => applyState(JSON.parse(event.data)));
+    events.addEventListener('records', event => {
+      records.value = JSON.parse(event.data);
+    });
     events.addEventListener('log', (event) => {
       const entry = JSON.parse(event.data);
       if (entry.id <= (logs.value.at(-1)?.id || 0)) return;
@@ -277,38 +329,36 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="workspace">
-    <aside class="rail">
-      <a class="brand" href="/" aria-label="云首页"
-        ><span class="brand-mark">天</span><span>云<small>WEBGAME CLOUD</small></span></a
-      >
-      <div class="rail-label">角色工作台</div>
-      <a href="#connection" class="rail-link"><span>01</span> 连接与角色</a>
-      <a href="#inventory" class="rail-link"><span>02</span> 角色背包</a>
-      <a href="#mail" class="rail-link"><span>03</span> 自定义邮寄</a>
-      <a href="#logs" class="rail-link"><span>04</span> 实时日志</a>
-      <a href="#batch" class="rail-link"><span>06</span> 活动批量邮寄</a>
-      <a href="#guild" class="rail-link"><span>07</span> 帮会成员</a>
-      <div class="rail-bottom">
-        <i :class="{ live: connected }"></i>{{ connected ? '本地服务已连接' : '正在连接本地服务'
-        }}<small>单体部署 · 数据保存在本机</small>
-      </div>
-    </aside>
+  <div class="workspace compact">
     <main>
-      <header class="topbar">
-        <div class="breadcrumb">工作台 <span>/</span> 角色与物品</div>
-        <div class="local-badge">LOCAL WORKSPACE <span>v0.1</span></div>
+      <header class="console-head">
+        <h1><span>R</span>角色工作台</h1>
+        <span class="status-pill" :class="{ online: isOnline }"><i></i>{{ labels[state.state] }}</span>
+        <template v-if="isOnline">
+          <strong>{{ state.selectedRole?.name }} · Lv.{{ state.selectedRole?.level }}</strong>
+          <span>{{ state.server?.name }} {{ state.line?.name }}</span>
+          <span>{{ state.daily?.map?.name }}</span>
+          <span>背包 {{ usedSlots }}/{{ state.unlockedSlots }}</span>
+          <span :title="time(state.lastHeartbeatAt)">心跳 {{ state.heartbeatCount }}</span>
+          <button class="text-button" :title="state.protection?.message" @click="openPanel('connection')">
+            {{ state.protection?.status === 'unlocked' ? '二级已解锁' : '查看二级保护' }}
+          </button>
+        </template>
+        <button class="button exit-button" :disabled="state.state === 'disconnected' || state.busy || loading"
+          @click="action(async () => { await api('/disconnect', {}); openPanel('connection'); })">退出</button>
       </header>
-      <div class="page-heading">
-        <div>
-          <p class="eyebrow">YOUR CHARACTER, AT A GLANCE</p>
-          <h1>角色工作台<span>。</span></h1>
-          <p class="subtitle">连接角色，查看背包，把需要的物品寄到对的人手中。</p>
+      <div v-if="isOnline && records.character" class="vitals">
+        <div v-for="[key, label] in gauges" :key="key" :class="key">
+          <progress :value="Number(records.character[key])" :max="Number(records.character[key + 'Max']) || 1" />
+          <span>{{ label }} {{ records.character[key] }} / {{ records.character[key + 'Max'] }}</span>
         </div>
-        <span class="status-pill" :class="{ online: isOnline }"
-          ><i></i>{{ labels[state.state] || state.state }}</span
-        >
       </div>
+      <nav class="tool-menu" aria-label="工作台菜单">
+        <button v-for="[key, label] in panels" :key="key" :aria-pressed="panel === key" @click="openPanel(key)">
+          {{ label }}<b v-if="key === 'inbox' && unread">{{ unread }}</b>
+          <b v-if="key === 'batch' && state.batchRunning">运行中</b>
+        </button>
+      </nav>
       <div v-if="error" role="alert" class="banner error global-error">
         <strong>操作未完成</strong>{{ error
         }}<button @click="error = ''" aria-label="关闭错误">×</button>
@@ -319,6 +369,7 @@ onUnmounted(() => {
 
       <div class="dashboard-grid">
         <div class="main-column">
+          <div v-show="panel === 'connection'">
           <Operations mode="accounts" :api="api" :state="state" :credentials="credentials"
             @select-account="value => { credentials = { ...credentials, ...value, id: undefined, forceLogin: false }; }"
             @error="value => error = value" @notice="value => notice = value" />
@@ -424,14 +475,7 @@ onUnmounted(() => {
                   :disabled="state.state !== 'disconnected'"
                 />
                 自动选择等级最高角色</label
-              ><span>账号验证后自动连接预选线路</span
-              ><button
-                class="button exit-button"
-                :disabled="state.state === 'disconnected' || state.busy || loading"
-                @click="action(() => api('/disconnect', {}))"
               >
-                退出
-              </button>
             </div>
             <div v-if="isOnline" class="protection-status" :class="state.protection?.status">
               <strong>二级保护</strong
@@ -446,40 +490,21 @@ onUnmounted(() => {
               </button>
             </div>
           </section>
-
-          <div class="stat-row">
-            <div>
-              <span>当前角色</span><strong>{{ state.selectedRole?.name || '尚未进入角色' }}</strong
-              ><small>{{
-                state.selectedRole
-                  ? `Lv.${state.selectedRole.level} · ${state.line?.name || ''}`
-                  : '登录后选择线路与角色'
-              }}</small>
-            </div>
-            <div>
-              <span>背包占用</span
-              ><strong
-                >{{ usedSlots }}<em>/ {{ state.unlockedSlots || '—' }}</em></strong
-              ><small>最多 216 格 · 六页背包</small>
-            </div>
-            <div>
-              <span>心跳应答</span><strong>{{ state.heartbeatCount || 0 }}<em>次</em></strong
-              ><small>最近应答 {{ time(state.lastHeartbeatAt) }}</small>
-            </div>
-            <div>
-              <span>最近背包同步</span
-              ><strong class="time-stat">{{ time(state.inventoryAt) }}</strong
-              ><small>{{ isOnline ? '接收服务器增量，自动同步' : '等待角色上线' }}</small>
-            </div>
           </div>
-
-          <div class="content-grid">
-            <section id="inventory" class="card inventory-card">
+          <Daily ref="dailyPanel" :api="api" :state="state" :panel="panel" />
+          <Character v-if="['character', 'pets', 'skills'].includes(panel)" :api="api"
+            :panel="panel" :data="records" :state="state" />
+          <Explore v-if="['routines', 'available', 'resources', 'world'].includes(panel)" :key="panel"
+            :api="api" :state="state" :panel="panel" :data="records" @locate="locateMap" />
+          <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo" />
+          <div v-show="['inventory', 'mail'].includes(panel)" class="content-grid">
+            <section v-show="panel === 'inventory'" id="inventory" class="card inventory-card">
               <div class="section-title">
                 <div>
                   <span class="section-number">02</span>
                   <h2>角色背包</h2>
                 </div>
+                <span class="tag">同步于 {{ time(state.inventoryAt) }}</span>
                 <button class="text-button" :disabled="!isOnline || loading" @click="refreshBag">
                   刷新背包 ↻
                 </button>
@@ -572,7 +597,7 @@ onUnmounted(() => {
               </div>
             </section>
 
-            <section id="mail" class="card mail-card">
+            <section v-show="panel === 'mail'" id="mail" class="card mail-card">
               <div class="section-title">
                 <div>
                   <span class="section-number">03</span>
@@ -710,7 +735,8 @@ onUnmounted(() => {
               </div>
             </section>
           </div>
-          <Operations mode="operations" :api="api" :state="state" :credentials="credentials" @error="value => error = value" @notice="value => notice = value" />
+          <Operations :mode="panel" :api="api" :state="state" :credentials="credentials"
+            @error="value => error = value" @notice="value => notice = value" />
         </div>
         <aside class="activity-column">
           <section id="logs" class="card logs-card">
@@ -728,6 +754,7 @@ onUnmounted(() => {
                   v-for="filter in [
                     { id: 'all', name: '全部' },
                     { id: 'server', name: '服务器提示' },
+                    { id: 'daily', name: '日常' },
                     { id: 'mail', name: '邮寄任务' },
                     { id: 'heartbeat', name: '心跳' },
                     { id: 'chat', name: '聊天' },
@@ -750,6 +777,7 @@ onUnmounted(() => {
                 <time>{{ time(log.time) }}</time><span class="log-source">{{
                   {
                     client: '客户端',
+                    daily: '日常',
                     server: '服务器',
                     heartbeat: '心跳',
                     mail: '邮寄',

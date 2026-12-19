@@ -4,6 +4,8 @@ import { Reader, Writer } from './codec.js';
 import { parseLines, parseRoles, parseInventory, parseItem, plainText } from './parsers.js';
 import { replyHeartbeat } from './heartbeat.js';
 import { Transport } from './transport.js';
+import { DailyActions } from './daily.js';
+import { RoleRecords } from './records.js';
 
 const md5 = (value) => createHash('md5').update(value).digest('hex');
 const ERRORS = {
@@ -48,6 +50,11 @@ export class GameSession extends EventEmitter {
     super();
     this.registry = registry;
     this.icons = icons;
+    this.daily = new DailyActions(this);
+    this.records = new RoleRecords(this);
+    this.on('disconnected', () => {
+      this.inBattle = false;
+    });
     this.transportFactory = transportFactory;
     this.watchdog = setInterval(() => {
       if (
@@ -93,6 +100,7 @@ export class GameSession extends EventEmitter {
       selectedRole: this.selectedRole,
       autoHighest: this.autoHighest,
       protection: this.protection,
+      daily: this.daily.state,
       bags: this.bags,
       unlockedSlots: Math.max(0, Math.min(216, bag?.unlocked ?? 0)),
       // 实例标识只在服务器内用于邮寄核对，网页无需持有。
@@ -327,7 +335,7 @@ export class GameSession extends EventEmitter {
     this.log('info', `等待 2 秒后连接 ${line.name}`);
     this.update();
     try {
-      // 先按妖火抓包时序保留登录服连接 2 秒，再进入线路；等待期间退出必须取消后续操作。
+      // 先保留登录服连接 2 秒，再进入线路；等待期间退出必须取消后续操作。
       await new Promise((resolve) => setTimeout(resolve, 2000));
       if (generation !== this.generation || this.transport !== old || this.state !== 'connecting-line') {
         throw new Error('线路连接已取消');
@@ -458,6 +466,64 @@ export class GameSession extends EventEmitter {
           this.phaseTimer.unref();
         }
         break;
+      case 20:
+      case 28:
+      case 29:
+      case 30:
+      case 31:
+      case 39:
+      case 57:
+      case 58:
+      case 61:
+      case 62:
+      case 63:
+      case 67:
+      case 70:
+      case 71:
+      case 72:
+      case 75:
+      case 76:
+      case 79:
+      case 80:
+      case 81:
+      case 93:
+      case 105:
+      case 107:
+      case 113:
+      case 114:
+      case 121:
+      case 122:
+      case 123:
+      case 142:
+      case 184:
+      case 185:
+      case 186:
+      case 187:
+      case 188:
+      case 224:
+      case 289:
+      case 290:
+      case 291:
+      case 673:
+        this.records.handle(command, r);
+        break;
+      case 22:
+      case 85:
+      case 167:
+      case 168:
+      case 240:
+      case 241:
+      case 694:
+      case 714:
+      case 744:
+      case 749:
+      case 750:
+      case 891:
+      case 977:
+      case 938:
+      case 939:
+        this.daily.handle(command, r);
+        break;
       case 33:
       case 178:
       case 223: {
@@ -555,6 +621,10 @@ export class GameSession extends EventEmitter {
         this.update();
         break;
       }
+      case 42:
+      case 47:
+        this.inBattle = command === 42;
+        break;
       case 83: {
         const reply = replyHeartbeat(buffer, this.heartbeatAuth);
         this.heartbeatAuth = reply.auth;
