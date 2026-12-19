@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import { money } from './money.js';
 
-const props = defineProps(['data', 'panel', 'api']);
+const props = defineProps(['data', 'panel', 'api', 'state']);
+const switching = ref(false);
 const selected = ref('');
 const owner = ref('player');
 const search = ref('');
@@ -24,6 +25,24 @@ const stats = [
 ];
 const resources = [['hp', '生命'], ['mp', '法力'], ['sp', '怒气'], ['exp', '经验'], ['life', '寿命'], ['loyalty', '忠诚']];
 const currencies = [['silver', '银子'], ['silverNote', '银票'], ['gold', '金子'], ['goldNote', '金票']];
+
+async function switchPet() {
+  const pet = subject.value;
+  const battle = Number(pet.state) === 0;
+  const confirmBind = battle && Number(pet.bind) === 0;
+  if (confirmBind && !confirm('「' + pet.name + '」尚未绑定，出战可能会绑定该宠物，确认出战？')) {
+    return;
+  }
+  switching.value = true;
+  error.value = '';
+  try {
+    await props.api('/pet', { id: pet.id, battle, confirmBind, roleId: props.state.selectedRole.id });
+  } catch (e) {
+    error.value = e.message;
+  } finally {
+    switching.value = false;
+  }
+}
 
 // 技能详情较长，按需取本地快照。忽略关闭面板或切换角色前的旧响应。
 watch([() => props.panel, () => props.data.skillVersion], async ([panel, version], _, onCleanup) => {
@@ -86,13 +105,21 @@ watch([() => props.panel, () => props.data.skillVersion], async ([panel, version
     <template v-else-if="subject">
       <div v-if="panel === 'pets'" class="destinations">
         <button v-for="(pet, i) in pets" :key="pet.id" :aria-pressed="subject.id === pet.id" @click="selected = pet.id">
-          {{ i + 1 }} · {{ pet.name }} Lv.{{ pet.level }}
+          {{ i + 1 }} · {{ pet.name }} Lv.{{ pet.level }} {{ Number(pet.state) === 1 ? '· 出战' : '' }}
         </button>
       </div>
       <h3>
         {{ subject.name }} · Lv.{{ subject.level }} {{ subject.job }} {{ subject.sex }} {{ subject.party }}
         <span v-if="panel === 'pets'"> · 进化 {{ subject.evolution }}/{{ subject.evolutionMax }}</span>
       </h3>
+      <div v-if="panel === 'pets'" class="operation-row">
+        <span>{{ Number(subject.bind) === 0 ? '未绑定' : '已绑定' }}</span>
+        <button v-if="[0, 1].includes(Number(subject.state))" class="button secondary" @click="switchPet"
+          :disabled="switching || state.busy || state.batchRunning || !!state.daily?.pending || !state.selectedRole">
+          {{ Number(subject.state) === 1 ? '让它休息' : '设为出战' }}
+        </button>
+        <span v-if="error" role="alert" class="inline-warning">{{ error }}</span>
+      </div>
       <dl v-if="panel === 'character'">
         <div v-for="[key, label] in currencies" :key="key"><dt>{{ label }}</dt><dd>{{ money(subject[key]) }}</dd></div>
       </dl>

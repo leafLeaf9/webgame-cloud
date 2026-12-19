@@ -162,11 +162,18 @@ export function createApplication({
   app.post('/api/daily/liveness-gift', safe(async (req, res) => res.json(await daily.livenessGift(req.body.id))));
   app.post('/api/daily/activities', safe(async (req, res) => res.json(await daily.activities())));
   app.post('/api/daily/bosses', safe(async (req, res) => res.json(await daily.bosses())));
+  app.post('/api/gather', safe(async (req, res) => res.json(await session.records.gather(req.body))));
+  app.post('/api/npc/talk', safe(async (req, res) => res.json(await session.records.talk(req.body))));
+  app.post('/api/npc/respond', safe(async (req, res) => res.json(await session.records.respond(req.body))));
+  app.post('/api/pet', safe(async (req, res) => res.json(await session.records.pet(req.body))));
+  app.post('/api/group', safe(async (req, res) => res.json(await session.records.group(req.body))));
   app.get('/api/skills', (req, res) => res.json(session.records.skills));
   app.post('/api/inbox', safe(async (req, res) => res.json(await daily.inbox())));
   app.post('/api/inbox/read', safe(async (req, res) => {
     res.json(await session.records.read(req.body.id, req.body.box));
   }));
+  app.post('/api/world', safe(async (req, res) => res.json(await daily.world())));
+  app.post('/api/world/detail', safe(async (req, res) => res.json(await daily.mapDetail(req.body.id))));
   app.post('/api/daily/maps', safe(async (req, res) => res.json(await daily.refreshMaps())));
   app.post('/api/daily/teleport', safe(async (req, res) => res.json(await daily.teleport(req.body.id))));
   app.post('/api/daily/cancel', safe(async (req, res) => {

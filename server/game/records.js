@@ -1,6 +1,13 @@
 import { inflateSync } from 'node:zlib';
 import { Reader, Writer } from './codec.js';
 import { plainText } from './parsers.js';
+import { dialogCommand, readDialog } from './dialog.js';
+
+// 入场坐标是像素，NPC 使用交错路点。地图传送后仍需核对实际落点。
+function nearby(map, npc) {
+  const x = npc.x * 64 + (npc.y % 2) * 32;
+  return Math.abs(map.x - x) / 64 + Math.abs(map.y - npc.y * 16) / 32 <= 1;
+}
 import { readCharacter, readPet, readSkill, updateProperties } from './character.js';
 
 function unpack(r) {
@@ -41,14 +48,14 @@ function readRoutine(r) {
   const level = r.string();
   const location = plainText(r.string());
   const npc = plainText(r.string());
-  r.i32(); // NPC 编号
+  const npcId = r.i32();
   const mapId = r.i32();
   const x = r.i16();
   const y = r.i16();
   const count = r.i16();
   const finished = r.i16();
   r.i16(); // 官方面板的显示标记
-  return { id, team, title, level, location, npc, mapId, x, y, count, finished };
+  return { id, team, title, level, location, npc, npcId, mapId, x, y, count, finished };
 }
 
 function readTaskReward(r) {
@@ -100,6 +107,53 @@ function readNpc(r) {
   r.i16();
   const description = plainText(r.string());
   return { id, name, type, x, y, description };
+}
+
+function readMember(r) {
+  const id = r.i32();
+  const name = plainText(r.string());
+  r.string();
+  const guild = plainText(r.string());
+  r.take(4);
+  const state = r.i32();
+  for (let i = 0; i < 4; i++) {
+    r.string(); // 头像、外形、武器和称号
+  }
+  const level = r.i32();
+  const job = plainText(r.string());
+  r.i16();
+  const sex = r.string();
+  r.string();
+  r.string();
+  r.i32();
+  r.string();
+  r.i16();
+  r.string();
+  r.i32();
+  r.string();
+  r.i32();
+  r.string();
+  r.i32();
+  return { id, name, guild, level, job, sex, fighting: Boolean(state & 16) };
+}
+
+function readMapDetail(r) {
+  const id = r.i16();
+  const name = plainText(r.string());
+  const level = r.string();
+  const type = r.i32();
+  const description = plainText(r.string());
+  const monsters = list(r, r.i16(), () => {
+    const monster = {
+      name: plainText(r.string()), type: r.i32(), attack: plainText(r.string()), level: r.string(),
+      age: r.i32(), cultivation: r.i32(),
+    };
+    r.string(); // 头像
+    r.string(); // 形象
+    return monster;
+  });
+  r.end();
+  return { id, name, level, type, description, monsters };
 }
 
 function readBoss(r) {
@@ -163,14 +217,16 @@ function replaceById(rows, row) {
 
 function emptyRecords() {
   return {
+    dialog: null, group: [], gathering: null,
     friends: [], tasks: [], routines: [], activities: null, letters: [], npcs: [], bosses: null,
-    character: null, pets: [], skillVersion: 0,
+    character: null, pets: [], skillVersion: 0, guildRoutines: [], available: [], world: [],
   };
 }
 
 export class RoleRecords {
   data = emptyRecords();
   skills = [];
+  dialogVersion = 0;
 
   constructor(session) {
     this.session = session;
@@ -186,6 +242,7 @@ export class RoleRecords {
     const data = this.data;
     // 官方好友、任务、日常和技能列表分别有独立的 zlib 压缩块。
     const r = [61, 107, 122, 224].includes(command) ? unpack(reader) : reader;
+    let taskId;
     switch (command) {
       case 20:
         data.character = readCharacter(r);
@@ -266,6 +323,51 @@ export class RoleRecords {
         data.npcs = rows.filter(row => row.type !== 15);
         break;
       }
+      case 29:
+      case 30:
+      case 31:
+      case 105: {
+        const dialog = readDialog(command, r);
+        data.dialog = { ...dialog, version: ++this.dialogVersion };
+        break;
+      }
+      case 67: {
+        r.string();
+        r.i32();
+        const group = list(r, r.i32(), readMember);
+        r.end();
+        data.group = group;
+        break;
+      }
+      case 70:
+        data.group = [];
+        break;
+      case 71:
+      case 72: {
+        // 视觉状态可能整批广播，只有当前角色的采集位变化才通知网页。
+        const count = command === 71 ? 1 : r.i32();
+        let gathering = data.gathering;
+        for (let i = 0; i < count; i++) {
+          const id = r.i32();
+          const state = r.i32();
+          r.string();
+          r.string();
+          r.string();
+          r.i16();
+          r.string();
+          r.string();
+          r.take(8);
+          if (id === s.selectedRole?.id) {
+            gathering = ({ 1: '采矿', 2: '伐木', 4: '采药', 8: '狩猎' })[(state >> 16) & 15] || null;
+          }
+        }
+        r.end();
+        if (gathering === data.gathering) {
+          return;
+        }
+        data.gathering = gathering;
+        break;
+      }
       case 673: {
         const rows = list(r, r.i16(), readBoss);
         r.end();
@@ -294,10 +396,50 @@ export class RoleRecords {
         }
         break;
       }
-      case 122: {
+      case 121: {
+        const rows = list(r, r.i16(), () => ({
+          id: r.i32(), name: plainText(r.string()), mapId: r.i16(),
+          x: r.i16(), y: r.i16(), location: plainText(r.string()),
+        }));
+        r.end();
+        data.available = rows.filter(row => row.location);
+        break;
+      }
+      case 122:
+      case 123: {
+        // 日常和帮会任务字段相同，只有日常列表带压缩块。两份推送互不覆盖。
         const rows = list(r, r.i16(), readRoutine);
         r.end();
-        data.routines = rows;
+        data[command === 122 ? 'routines' : 'guildRoutines'] = rows;
+        break;
+      }
+      case 290: {
+        const rows = list(r, r.i16(), () => ({
+          id: r.i16(), x: r.i16(), y: r.i16(), type: r.i16(), state: r.i16(),
+        }));
+        r.end();
+        data.world = rows;
+        s.emit('daily-result', '读取世界地图');
+        break;
+      }
+      case 289: {
+        const id = r.i32();
+        const state = r.i32();
+        r.end();
+        const row = data.world.find(item => item.id === id);
+        if (row) {
+          row.state = state;
+        }
+        break;
+      }
+      case 291: {
+        // 地图详情按点击逐个返回，迟到的响应不能结束另一张地图的查询。
+        const detail = readMapDetail(r);
+        const row = data.world.find(item => item.id === detail.id);
+        if (row) {
+          row.detail = detail;
+          s.emit('daily-result', '查询地图 ' + row.id);
+        }
         break;
       }
       case 61: {
@@ -309,11 +451,13 @@ export class RoleRecords {
       case 62: {
         const task = readTask(r);
         r.end();
+        taskId = task.id;
         replaceById(data.tasks, task);
         break;
       }
       case 63: {
         const id = r.string();
+        taskId = id;
         data.tasks = data.tasks.filter(row => row.id !== id);
         break;
       }
@@ -322,6 +466,7 @@ export class RoleRecords {
         const task = data.tasks.find(row => row.id === id);
         const progress = list(r, r.i32(), () => ({ text: plainText(r.string()), status: r.i32() }));
         r.end();
+        taskId = id;
         if (task) {
           task.progress = progress;
         }
@@ -363,7 +508,108 @@ export class RoleRecords {
         break;
       }
     }
-    s.emit('records');
+    s.emit('records', { command, taskId });
+  }
+
+  async perform(action, roleId, packet, matches, consumeDialog = false) {
+    const s = this.session;
+    if (s.state !== 'online' || !s.selectedRole || s.selectedRole.id !== roleId) {
+      throw new Error('当前角色已变更，请重新选择');
+    }
+    const state = s.daily.state;
+    if (s.busy || s.batchRunning || state.pending || state.queue) {
+      throw new Error('请等待当前操作完成');
+    }
+    state.pending = action;
+    s.update();
+    // 使用现有会话互斥与断线取消机制，只有匹配的服务器推送才确认本次请求。
+    const reply = s.waitFor('records', event => event && matches(event));
+    try {
+      // 对话只能操作一次，超时后需重新交谈，避免重复提交或领取。
+      if (consumeDialog || packet[0] === 22) {
+        this.data.dialog = null;
+        s.emit('records');
+      }
+      s.send(...packet);
+      await reply.promise;
+      s.log('success', action + '已收到服务器更新', 'daily');
+      return { ok: true };
+    } catch (error) {
+      s.log('warn', action + '未确认：' + error.message, 'daily');
+      throw error;
+    } finally {
+      reply.cancel();
+      state.pending = '';
+      s.update();
+    }
+  }
+
+  gather({ roleId, mapId, npcId, x, y }) {
+    const s = this.session;
+    const map = s.daily.state.map;
+    const target = this.data.npcs.find(n => n.id === npcId && n.type === 5 && n.x === x && n.y === y);
+    if (!target || !map || map.id !== mapId || !nearby(map, target)) {
+      throw new Error('当前位置不在采集点附近');
+    }
+    if (this.data.gathering || this.data.group.length || s.inBattle) {
+      throw new Error('请在单人、非战斗且未采集的状态下操作');
+    }
+    // 资源点与 NPC 共用点击请求。开始采集不代表获得物品，产出以背包更新为准。
+    return this.perform('开始采集', roleId, [22, new Writer().i32(npcId)], () => Boolean(this.data.gathering));
+  }
+
+  talk({ roleId, mapId, npcId }) {
+    const map = this.session.daily.state.map;
+    const npc = this.data.npcs.find(row => row.id === npcId && row.type === 1);
+    if (!map || map.id !== mapId || !npc || !nearby(map, npc)) {
+      throw new Error('请先到达当前地图的对话 NPC 身旁');
+    }
+    if (this.data.group.length && this.data.group[0].id !== roleId) {
+      throw new Error('请由队长发起对话');
+    }
+    return this.perform('交谈', roleId, [22, new Writer().i32(npcId)], ({ command }) =>
+      [29, 30, 31, 105].includes(command) && this.data.dialog?.npcId === npcId);
+  }
+
+  respond(input) {
+    const dialog = this.data.dialog;
+    if (!dialog || input.version !== dialog.version) {
+      throw new Error('对话已更新，请重新选择');
+    }
+    const packet = dialogCommand(dialog, input);
+    return this.perform(dialog.label || '选择对话', input.roleId, packet, ({ command, taskId }) => {
+      if ([29, 30, 31, 105].includes(command)) {
+        return this.data.dialog?.npcId === dialog.npcId;
+      }
+      return taskId !== undefined && taskId === dialog.taskId;
+    }, true);
+  }
+
+  pet({ roleId, id, battle, confirmBind }) {
+    const pet = this.data.pets.find(row => row.id === id);
+    if (!pet || typeof battle !== 'boolean' || Number(pet.state) !== (battle ? 0 : 1)) {
+      throw new Error('宠物状态已变化，请重新选择');
+    }
+    if (battle && Number(pet.bind) === 0 && confirmBind !== true) {
+      throw new Error('未绑定宠物出战可能绑定，请先确认');
+    }
+    const w = new Writer().i32(battle ? 62 : 63).string(id).string('0').string('0');
+    return this.perform(battle ? '宠物出战' : '宠物休息', roleId, [181, w], () =>
+      this.data.pets.some(row => row.id === id && Number(row.state) === Number(battle)));
+  }
+
+  group({ roleId, action }) {
+    const members = this.data.group;
+    if (action === 'create' && !members.length) {
+      const packet = [46, new Writer().i32(47).i32(0).i32(0).i32(0)];
+      return this.perform('创建队伍', roleId, packet, ({ command }) =>
+        command === 67 && this.data.group[0]?.id === roleId);
+    }
+    if (action === 'exit' && members.some(member => member.id === roleId)) {
+      const packet = [46, new Writer().i32(49).i32(0).i32(0).i32(0)];
+      return this.perform('离开队伍', roleId, packet, ({ command }) => command === 70);
+    }
+    throw new Error('队伍状态或操作已变更');
   }
 
   async read(id, box) {

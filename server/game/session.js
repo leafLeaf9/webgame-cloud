@@ -52,6 +52,9 @@ export class GameSession extends EventEmitter {
     this.icons = icons;
     this.daily = new DailyActions(this);
     this.records = new RoleRecords(this);
+    this.on('disconnected', () => {
+      this.inBattle = false;
+    });
     this.transportFactory = transportFactory;
     this.watchdog = setInterval(() => {
       if (
@@ -332,7 +335,7 @@ export class GameSession extends EventEmitter {
     this.log('info', `等待 2 秒后连接 ${line.name}`);
     this.update();
     try {
-      // 先按妖火抓包时序保留登录服连接 2 秒，再进入线路；等待期间退出必须取消后续操作。
+      // 先保留登录服连接 2 秒，再进入线路；等待期间退出必须取消后续操作。
       await new Promise((resolve) => setTimeout(resolve, 2000));
       if (generation !== this.generation || this.transport !== old || this.state !== 'connecting-line') {
         throw new Error('线路连接已取消');
@@ -465,22 +468,32 @@ export class GameSession extends EventEmitter {
         break;
       case 20:
       case 28:
+      case 29:
+      case 30:
+      case 31:
       case 39:
       case 57:
       case 58:
       case 61:
       case 62:
       case 63:
+      case 67:
+      case 70:
+      case 71:
+      case 72:
       case 75:
       case 76:
       case 79:
       case 80:
       case 81:
       case 93:
+      case 105:
       case 107:
       case 113:
       case 114:
+      case 121:
       case 122:
+      case 123:
       case 142:
       case 184:
       case 185:
@@ -488,6 +501,9 @@ export class GameSession extends EventEmitter {
       case 187:
       case 188:
       case 224:
+      case 289:
+      case 290:
+      case 291:
       case 673:
         this.records.handle(command, r);
         break;
@@ -605,6 +621,10 @@ export class GameSession extends EventEmitter {
         this.update();
         break;
       }
+      case 42:
+      case 47:
+        this.inBattle = command === 42;
+        break;
       case 83: {
         const reply = replyHeartbeat(buffer, this.heartbeatAuth);
         this.heartbeatAuth = reply.auth;

@@ -52,11 +52,13 @@ export function readPet(r) {
   pet.left = r.i32();
   r.string();
   r.string();
-  r.i32();
+  pet.state = r.i32();
   pet.loyaltyMax = r.i32();
   r.take(11 * 4); // 属性抗性与状态抗性
   pet.growth = r.string();
-  r.take(7 * 4); // 五项资质、绑定与外形标记
+  r.take(5 * 4); // 五项资质
+  pet.bind = r.i32();
+  r.i32(); // 外形标记
   pet.levelMax = r.i32();
   r.take(4 * 4); // 性别、亲密度、当前和最大灵性
   pet.savvy = r.i32();
@@ -85,8 +87,8 @@ const fields = {
   12: 'left', 13: 'strong', 14: 'intellect', 15: 'vitality', 16: 'agile', 17: 'belief', 18: 'attack',
   19: 'defense', 20: 'speed', 21: 'spirit', 22: 'restore', 24: 'life', 25: 'lifeMax', 26: 'loyalty',
   27: 'loyaltyMax', 28: 'silver', 29: 'silverNote', 30: 'gold', 31: 'goldNote', 34: 'skillPoints',
-  35: 'usedPoints', 44: 'savvy', 50: 'name', 52: 'party', 54: 'job', 91: 'rating', 108: 'magicAttack',
-  109: 'magicDefense', 10011: 'growth',
+  35: 'usedPoints', 44: 'savvy', 49: 'bind', 50: 'name', 52: 'party', 54: 'job', 91: 'rating', 108: 'magicAttack',
+  109: 'magicDefense', 1012: 'state', 10011: 'growth',
 };
 
 export function updateProperties(r, data, strings) {

@@ -3,10 +3,10 @@ import { computed, ref, watch } from 'vue';
 import { money } from './money.js';
 
 const props = defineProps(['api', 'state', 'panel', 'data']);
-const emit = defineEmits(['write', 'locate']);
+const emit = defineEmits(['write']);
 const names = {
-  activities: '活动一览', routines: '日常任务', tasks: '已接任务', friends: '好友', inbox: '收件箱',
-  bosses: '首领刷新', npcs: '当前地图 NPC',
+  activities: '活动一览', tasks: '已接任务', friends: '好友', inbox: '收件箱',
+  bosses: '首领刷新', npcs: '当前地图 NPC', group: '我的队伍',
 };
 const refresh = {
   activities: ['/daily/activities', '刷新活动'], inbox: ['/inbox', '读取邮箱'], bosses: ['/daily/bosses', '查询首领'],
@@ -16,6 +16,11 @@ const filter = ref(false);
 const error = ref('');
 const loading = ref(false);
 const letter = ref(null);
+const reward = ref(null);
+const dialog = computed(() => props.data.dialog);
+watch(() => dialog.value?.version, () => {
+  reward.value = null;
+});
 const pending = computed(() => props.state.state !== 'online' || props.state.busy || props.state.batchRunning
   || props.state.daily?.pending || loading.value);
 const list = computed(() => props.data[props.panel === 'inbox' ? 'letters' : props.panel] || []);
@@ -29,9 +34,6 @@ const rows = computed(() => {
       if (props.panel === 'inbox' && (row.read || row.box === 1)) {
         return false;
       }
-      if (props.panel === 'routines' && row.count > 0 && row.finished >= row.count) {
-        return false;
-      }
       if (props.panel === 'bosses' && !row.available) {
         return false;
       }
@@ -43,7 +45,7 @@ const rows = computed(() => {
   });
 });
 const filterName = computed(() => ({
-  friends: '在线', routines: '未完成', inbox: '未读', bosses: '已刷新',
+  friends: '在线', inbox: '未读', bosses: '已刷新',
 })[props.panel]);
 let version = 0;
 watch([() => props.panel, () => props.state.state], () => {
@@ -53,6 +55,37 @@ watch([() => props.panel, () => props.state.state], () => {
   letter.value = null;
   filter.value = false;
 });
+
+async function operate(path, body) {
+  const current = version;
+  loading.value = true;
+  error.value = '';
+  try {
+    await props.api(path, { ...body, roleId: props.state.selectedRole.id });
+  } catch (e) {
+    if (current === version) {
+      error.value = e.message;
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+function respond(option) {
+  const row = dialog.value;
+  const label = row.options[option]?.title || row.label;
+  const prompt = [row.title, row.cost, '确认执行「' + label + '」？'].filter(Boolean).join('\n');
+  if (confirm(prompt)) {
+    operate('/npc/respond', { version: row.version, option, reward: reward.value });
+  }
+}
+
+function changeGroup() {
+  const joined = list.value.length > 0;
+  if (!joined || confirm('确认离开当前队伍？')) {
+    operate('/group', { action: joined ? 'exit' : 'create' });
+  }
+}
 
 async function request(row) {
   const current = version;
@@ -82,6 +115,9 @@ async function request(row) {
   <section v-if="names[panel]" class="card records">
     <div class="section-title">
       <div><h2>{{ names[panel] }}</h2><span class="tag">{{ rows.length }} / {{ list.length }}</span></div>
+      <button v-if="panel === 'group'" class="button secondary" :disabled="pending" @click="changeGroup">
+        {{ list.length ? '离开队伍' : '创建队伍' }}
+      </button>
       <span v-if="panel === 'npcs'" class="tag">{{ state.daily?.map?.name }}</span>
       <button v-if="refresh[panel]" class="button secondary" :disabled="pending"
         @click="request()">{{ loading ? '读取中…' : refresh[panel][1] }}</button>
@@ -91,6 +127,30 @@ async function request(row) {
       <label v-if="filterName" class="check"><input v-model="filter" type="checkbox" />仅{{ filterName }}</label>
     </div>
     <p v-if="error" role="alert" class="inline-warning">{{ error }}</p>
+    <article v-if="panel === 'npcs' && dialog" class="dialog">
+      <strong>{{ dialog.name }} {{ dialog.title }}</strong>
+      <p v-for="line in [dialog.text, dialog.description, dialog.condition, dialog.members].filter(Boolean)">
+        {{ line }}
+      </p>
+      <p v-if="dialog.finishNpc">交付给 {{ dialog.finishNpc }}</p>
+      <p v-if="dialog.rewards?.length">奖励 {{ dialog.rewards.map(r => r.name + ' × ' + r.count).join('、') }}</p>
+      <div v-if="dialog.choices?.length" class="operation-row">
+        <label v-for="item in dialog.choices" :key="item.id" class="check" :title="item.description">
+          <input v-if="dialog.action === 1" v-model="reward" type="radio" name="reward" :value="item.id" />
+          {{ item.name }} × {{ item.count }}
+        </label>
+      </div>
+      <p v-if="dialog.cost || dialog.warning" class="inline-warning">{{ dialog.cost }} {{ dialog.warning }}</p>
+      <div class="operation-row">
+        <button v-for="(option, i) in dialog.options" :key="i" class="button secondary" :disabled="pending"
+          @click="respond(i)">{{ option.title }}</button>
+        <button v-if="dialog.label" class="button primary" @click="respond()"
+          :disabled="pending || (dialog.action === 1 && dialog.choices.length > 0 && reward == null)">
+          {{ dialog.label }}
+        </button>
+      </div>
+    </article>
+    <p v-if="panel === 'npcs'" class="muted">仅在对话 NPC 身旁可交谈，传送到同一张地图后仍需靠近。</p>
     <p v-if="panel === 'inbox'" class="muted">打开邮件可能标记为已读，不领取附件、不支付邮资。</p>
     <p v-if="panel === 'bosses'" class="muted">按官方面板的限制，每 60 秒可查询一次。</p>
     <article v-if="letter" class="letter">
@@ -126,12 +186,26 @@ async function request(row) {
       </details>
     </div>
     <div v-else class="table-scroll">
-      <table v-if="panel === 'npcs'">
-        <thead><tr><th>名称</th><th>坐标</th><th>说明</th></tr></thead>
+      <table v-if="panel === 'group'">
+        <thead><tr><th>身份</th><th>成员</th><th>等级</th><th>职业</th><th>帮会</th><th>状态</th></tr></thead>
+        <tbody>
+          <tr v-for="row in rows" :key="row.id">
+            <td>{{ row.id === list[0].id ? '队长' : '队员' }}</td><td>{{ row.name }}</td>
+            <td>{{ row.level }}</td><td>{{ row.job }}</td><td>{{ row.guild || '—' }}</td>
+            <td>{{ row.fighting ? '战斗中' : '非战斗' }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <table v-else-if="panel === 'npcs'">
+        <thead><tr><th>名称</th><th>坐标</th><th>说明</th><th></th></tr></thead>
         <tbody>
           <tr v-for="row in rows" :key="row.id + '/' + row.x + '/' + row.y">
             <td>{{ row.name }}</td><td>{{ row.x }}, {{ row.y }}</td>
             <td>{{ row.description || ({ 3: '传送点', 5: '资源点' })[row.type] || '—' }}</td>
+            <td>
+              <button v-if="row.type === 1" class="text-button" :disabled="pending"
+                @click="operate('/npc/talk', { mapId: state.daily.map?.id, npcId: row.id })">交谈</button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -142,21 +216,6 @@ async function request(row) {
             <td>{{ row.name }}</td><td>{{ row.level }}</td><td>{{ row.location }}</td>
             <td>{{ row.available ? '已刷新' : '刷新中' }}</td>
             <td>{{ row.time === '-1' ? '—' : row.time }}</td><td>{{ row.killer || '—' }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <table v-else-if="panel === 'routines'">
-        <thead><tr><th>任务</th><th>等级</th><th>类型</th><th>进度</th><th>地点</th><th>NPC</th></tr></thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.id">
-            <td>{{ row.title }}</td><td>{{ row.level }}</td><td>{{ row.team ? '组队' : '单人' }}</td>
-            <td>{{ row.finished }}/{{ row.count }}</td>
-            <td>
-              <button class="text-button" :disabled="pending || !row.mapId" @click="emit('locate', row.mapId)">
-                {{ row.location }} ({{ row.x }}, {{ row.y }})
-              </button>
-            </td>
-            <td>{{ row.npc }}</td>
           </tr>
         </tbody>
       </table>
@@ -191,6 +250,8 @@ async function request(row) {
 .entries summary { cursor: pointer; }
 .entries summary span { margin-left: 12px; color: var(--muted); font-size: 12px; }
 .entries p, .letter p { white-space: pre-line; line-height: 1.7; overflow-wrap: anywhere; }
+.dialog { background: #edf6ff; border-radius: 5px; padding: 10px; white-space: pre-line; overflow-wrap: anywhere; }
+.dialog p { margin: 5px 0; }
 .letter { padding: 12px; background: #edf6ff; border-radius: 5px; }
 .letter button { float: right; }
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; }

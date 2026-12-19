@@ -4,12 +4,16 @@ import Operations from './Operations.vue';
 import Daily from './Daily.vue';
 import Records from './Records.vue';
 import Character from './Character.vue';
+import Explore from './Explore.vue';
+
+const gauges = [['hp', '生命'], ['mp', '法力'], ['sp', '怒气'], ['exp', '经验']];
 
 const panels = [
   ['connection', '登录'], ['character', '角色'], ['pets', '宠物'], ['skills', '技能'], ['inventory', '背包'],
   ['daily', '每日签到'], ['live', '活跃度'], ['activities', '活动'], ['tasks', '已接任务'], ['routines', '日常任务'],
+  ['available', '可接任务'], ['resources', '采集点'], ['world', '世界地图'],
   ['travel', '地图传送'], ['npcs', 'NPC'], ['bosses', '首领'],
-  ['inbox', '收件箱'], ['mail', '写邮件'], ['batch', '批量邮寄'], ['friends', '好友'], ['guild', '帮会'],
+  ['inbox', '收件箱'], ['mail', '写邮件'], ['batch', '批量邮寄'], ['friends', '好友'], ['group', '队伍'], ['guild', '帮会'],
 ];
 const panel = ref('connection');
 const dailyPanel = ref(null);
@@ -328,7 +332,7 @@ onUnmounted(() => {
   <div class="workspace compact">
     <main>
       <header class="console-head">
-        <h1><span>天</span>角色工作台</h1>
+        <h1><span>R</span>角色工作台</h1>
         <span class="status-pill" :class="{ online: isOnline }"><i></i>{{ labels[state.state] }}</span>
         <template v-if="isOnline">
           <strong>{{ state.selectedRole?.name }} · Lv.{{ state.selectedRole?.level }}</strong>
@@ -343,6 +347,12 @@ onUnmounted(() => {
         <button class="button exit-button" :disabled="state.state === 'disconnected' || state.busy || loading"
           @click="action(async () => { await api('/disconnect', {}); openPanel('connection'); })">退出</button>
       </header>
+      <div v-if="isOnline && records.character" class="vitals">
+        <div v-for="[key, label] in gauges" :key="key" :class="key">
+          <progress :value="Number(records.character[key])" :max="Number(records.character[key + 'Max']) || 1" />
+          <span>{{ label }} {{ records.character[key] }} / {{ records.character[key + 'Max'] }}</span>
+        </div>
+      </div>
       <nav class="tool-menu" aria-label="工作台菜单">
         <button v-for="[key, label] in panels" :key="key" :aria-pressed="panel === key" @click="openPanel(key)">
           {{ label }}<b v-if="key === 'inbox' && unread">{{ unread }}</b>
@@ -482,8 +492,11 @@ onUnmounted(() => {
           </section>
           </div>
           <Daily ref="dailyPanel" :api="api" :state="state" :panel="panel" />
-          <Character v-if="['character', 'pets', 'skills'].includes(panel)" :api="api" :panel="panel" :data="records" />
-          <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo" @locate="locateMap" />
+          <Character v-if="['character', 'pets', 'skills'].includes(panel)" :api="api"
+            :panel="panel" :data="records" :state="state" />
+          <Explore v-if="['routines', 'available', 'resources', 'world'].includes(panel)" :key="panel"
+            :api="api" :state="state" :panel="panel" :data="records" @locate="locateMap" />
+          <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo" />
           <div v-show="['inventory', 'mail'].includes(panel)" class="content-grid">
             <section v-show="panel === 'inventory'" id="inventory" class="card inventory-card">
               <div class="section-title">

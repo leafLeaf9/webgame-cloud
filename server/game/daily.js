@@ -72,7 +72,7 @@ export class DailyActions {
       this.state = initialState();
     });
     session.on('system-message', message => {
-      // 妖火抓包中普通签到可能只收到 S41，同一批消息里还有独立的时装商城签到。
+      // 普通签到可能只收到 S41，同一批消息里还有独立的时装商城签到。
       if (this.state.pending === '签到' && ['今日已经签到成功', '签到成功'].includes(message.trim())) {
         this.state.today = { ...this.state.today, signed: true };
         const calendar = this.state.calendar;
@@ -226,6 +226,8 @@ export class DailyActions {
         r.end();
         state.map = map;
         s.records.data.npcs = [];
+        s.records.data.dialog = null;
+        s.records.data.gathering = null;
         s.emit('records');
         state.canCancel = false;
         break;
@@ -449,6 +451,17 @@ export class DailyActions {
 
   inbox() {
     return this.#request('读取邮箱', 274);
+  }
+
+  world() {
+    return this.#request('读取世界地图', 315);
+  }
+
+  mapDetail(id) {
+    if (!this.session.records.data.world.some(row => row.id === id)) {
+      throw new Error('请从世界地图中选择地点');
+    }
+    return this.#request('查询地图 ' + id, 316, id);
   }
 
   refreshMaps() {

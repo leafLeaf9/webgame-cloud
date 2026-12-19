@@ -1734,6 +1734,18 @@ body, .workspace { background: #edf6ff; }
 
 /* 功能区使用同一工作面，窄窗口让菜单换行，保留背包每行六格。 */
 .compact main { margin: 0 auto; width: 100%; max-width: 1680px; padding: 0 14px 12px; }
+.vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr));
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.vitals div { position: relative; background: #fff; border-radius: 4px; overflow: hidden; text-align: center; }
+.vitals progress { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .32; accent-color: #df5258; }
+.vitals .mp progress { accent-color: #1b92ed; }
+.vitals .sp progress { accent-color: #ed941b; }
+.vitals .exp progress { accent-color: #7871f5; }
+.vitals span { position: relative; font-size: 12px; line-height: 23px; font-variant-numeric: tabular-nums; }
 .console-head, .tool-menu { display: flex; align-items: center; flex-wrap: wrap; }
 .console-head { gap: 6px 14px; padding: 9px 2px; font-size: 13px; color: #456784; }
 .console-head h1 { display: flex; align-items: center; gap: 7px; font-size: 17px; color: #204574; letter-spacing: 1px; }
