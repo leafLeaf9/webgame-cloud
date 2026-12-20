@@ -3,6 +3,14 @@ import { computed, ref } from 'vue';
 
 const props = defineProps(['api', 'state', 'data', 'panel']);
 const mounts = computed(() => props.panel === 'mounts');
+const energy = computed(() => props.data.energy);
+const amount = ref(50);
+const income = ref(0);
+const total = computed(() => amount.value || energy.value.available);
+const unit = computed(() => {
+  const base = income.value === 0 ? energy.value.template.exp : energy.value.template.spirit;
+  return Math.floor(base * (1 + energy.value.ability / 50000));
+});
 const loading = ref(false);
 const error = ref('');
 const word = ref('');
@@ -25,11 +33,19 @@ async function query(action, options = {}) {
   error.value = '';
   try {
     const roleId = props.state.selectedRole.id;
-    await props.api(mounts.value ? '/mount' : '/raid', { roleId, action, ...options });
+    const url = { mounts: '/mount', raids: '/raid', energy: '/energy' }[props.panel];
+    await props.api(url, { roleId, action, ...options });
   } catch (e) {
     error.value = e.message;
   } finally {
     loading.value = false;
+  }
+}
+
+function start() {
+  const count = amount.value || '全部';
+  if (confirm('确认使用' + count + '活力获取' + (income.value ? '元神' : '经验') + '？')) {
+    query('start', { amount: amount.value, income: income.value });
   }
 }
 
@@ -46,8 +62,11 @@ function toggle(row, action) {
 <template>
   <section class="card records">
     <div class="section-title">
-      <h2>{{ mounts ? '骑宠' : '副本' }}</h2>
-      <button v-if="mounts" class="button secondary" :disabled="busy" @click="query('collection')">查询宝鉴</button>
+      <h2 v-if="panel === 'energy'">活力挂机</h2>
+      <h2 v-else>{{ mounts ? '骑宠' : '副本' }}</h2>
+      <button v-if="panel === 'energy'" class="button secondary" @click="query('query')"
+        :disabled="busy || energy?.running || energy?.enabled === false">查询活力</button>
+      <button v-else-if="mounts" class="button secondary" :disabled="busy" @click="query('collection')">查询宝鉴</button>
       <div v-else class="tool-menu">
         <button :disabled="busy" @click="query('progress')">我的进度</button>
         <button :disabled="busy" @click="query('list')">招募目录</button>
@@ -55,6 +74,34 @@ function toggle(row, action) {
     </div>
     <p v-if="error" class="inline-warning" role="alert">{{ error }}</p>
     <p v-if="state.state !== 'online'" class="muted">请先登录角色</p>
+    <template v-else-if="panel === 'energy'">
+      <div v-if="energy?.running" class="operation-row">
+        <strong>挂机中 · 剩余活力 {{ energy.available }}</strong>
+        <button class="button secondary" :disabled="busy" @click="query('stop')">停止挂机</button>
+      </div>
+      <p v-else-if="energy?.enabled === false" class="muted">当前角色未开放活力挂机</p>
+      <template v-else-if="energy?.template && energy?.income !== undefined">
+        <p>剩余活力 {{ energy.available }} · 战力 {{ energy.ability }} · 挂机点 {{ energy.points }}</p>
+        <p v-if="energy.multiple !== 0" class="inline-warning">请先在客户端切换为普通倍率，再查询活力。</p>
+        <div v-else>
+          <div class="tool-menu">
+            <button v-for="n in [50, 100, 0]" :key="n" :aria-pressed="amount === n" :disabled="n > energy.available"
+              @click="amount = n">{{ n || '全部' }}活力</button>
+            <button v-for="(name, i) in ['经验', '元神']" :key="i" :aria-pressed="income === i"
+              @click="income = i">{{ name }}</button>
+          </div>
+          <div class="operation-row">
+            <button class="button primary" :disabled="busy || !total || total > energy.available" @click="start">
+              开始挂机
+            </button>
+            <span v-if="total > energy.available">剩余活力不足</span>
+            <span v-else>普通倍率 · 预计 {{ unit * total }} {{ income ? '元神' : '经验' }}
+              · {{ total * energy.template.seconds }} 秒</span>
+          </div>
+        </div>
+      </template>
+      <p v-else class="muted">查询活力后选择数量和收益类型。</p>
+    </template>
     <template v-else-if="mounts">
       <p v-if="!data.mounts?.length" class="muted">暂无骑宠</p>
       <article v-for="row in data.mounts" :key="row.id">

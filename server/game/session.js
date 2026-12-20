@@ -532,6 +532,11 @@ export class GameSession extends EventEmitter {
       case 291:
       case 292:
       case 293:
+      case 585:
+      case 586:
+      case 587:
+      case 588:
+      case 589:
       case 674:
       case 675:
       case 676:

@@ -185,6 +185,61 @@ test('副本进度、目录缓存与按副本匹配招募回包', async t => {
   assert.equal(data.recruitment.rows[0].detail, '侠客');
 });
 
+test('首次查询活力兼容模板后到，后续查询不沿用旧值确认', async t => {
+  const { s, sent, data } = setup(t);
+  const query = () => s.records.energy({ roleId: 7, action: 'query' });
+  const task = query();
+  assert.deepEqual(sent, [command(351, 4)]);
+  const reply = multiple => s.handle(585, new Writer().i32(3000).i32(60).i32(0).i32(multiple).string('20').build());
+  reply(0);
+  assert.equal(s.daily.state.pending, '读取活力');
+  s.handle(588, new Writer().i32(120).i32(300).i32(1).i32(2).i32(10).build());
+  await task;
+  assert.equal(data.energy.template.seconds, 10);
+  const refresh = query();
+  assert.deepEqual(sent[1], command(351, 3));
+  s.handle(586, new Writer().i32(3000).i32(59).string('20').build());
+  assert.equal(s.daily.state.pending, '读取活力');
+  reply(1);
+  await refresh;
+  assert.throws(() => s.records.energy({ roleId: 7, action: 'start', amount: 50, income: 0 }), /普通倍率/);
+  assert.equal(sent.length, 2);
+});
+
+test('活力挂机校验数量和角色，设置完成不等于开始，停止以服务器为准', async t => {
+  const { s, sent, data } = setup(t);
+  const start = (amount, roleId = 7) => s.records.energy({ roleId, action: 'start', income: 1, amount });
+  const query = s.records.energy({ roleId: 7, action: 'query' });
+  s.handle(588, new Writer().i32(120).i32(300).i32(1).i32(2).i32(10).build());
+  s.handle(585, new Writer().i32(3000).i32(60).i32(0).i32(0).string('20').build());
+  await query;
+  assert.throws(() => start(50, 8), /角色/);
+  assert.throws(() => start(100), /不足/);
+  assert.throws(() => start(25), /参数/);
+  status(s, 262144);
+  assert.throws(() => start(50), /采集/);
+  status(s, 0);
+  const task = start(50);
+  assert.deepEqual(sent.slice(1), [
+    [46, new Writer().i32(351).i32(5).i32(0).i32(1).build()],
+    [46, new Writer().i32(351).i32(5).i32(1).i32(1).build()],
+    command(351, 1),
+  ]);
+  assert.equal(data.energy.running, false);
+  s.handle(587, new Writer().i32(1).build());
+  await task;
+  assert.throws(() => start(50), /当前状态/);
+  assert.throws(() => s.records.gather(gather), /挂机/);
+  s.handle(586, new Writer().i32(3000).i32(58).string('20').build());
+  assert.equal(data.energy.available, 58);
+  const stop = s.records.energy({ roleId: 7, action: 'stop' });
+  assert.deepEqual(sent.at(-1), command(351, 0));
+  assert.equal(data.energy.running, true);
+  s.handle(587, new Writer().i32(0).build());
+  await stop;
+  assert.equal(data.energy.running, false);
+});
+
 const gather = { roleId: 7, mapId: 1, npcId: 2, x: 1, y: 2, count: 2 };
 
 function status(s, value) {

@@ -171,6 +171,7 @@ export function createApplication({
   app.post('/api/npc/talk', safe(async (req, res) => res.json(await session.records.talk(req.body))));
   app.post('/api/npc/respond', safe(async (req, res) => res.json(await session.records.respond(req.body))));
   app.post('/api/mount', safe(async (req, res) => res.json(await session.records.mount(req.body))));
+  app.post('/api/energy', safe(async (req, res) => res.json(await session.records.energy(req.body))));
   app.post('/api/raid', safe(async (req, res) => res.json(await session.records.raid(req.body))));
   app.post('/api/pet', safe(async (req, res) => res.json(await session.records.pet(req.body))));
   app.post('/api/group', safe(async (req, res) => res.json(await session.records.group(req.body))));

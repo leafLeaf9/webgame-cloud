@@ -13,7 +13,7 @@ const panels = [
   ['connection', '登录'], ['character', '角色'], ['pets', '宠物'], ['mounts', '骑宠'],
   ['skills', '技能'], ['inventory', '背包'],
   ['daily', '每日签到'], ['live', '活跃度'], ['activities', '活动'], ['tasks', '已接任务'], ['routines', '日常任务'],
-  ['available', '可接任务'], ['resources', '采集点'], ['world', '世界地图'], ['raids', '副本'],
+  ['available', '可接任务'], ['resources', '采集点'], ['world', '世界地图'], ['raids', '副本'], ['energy', '活力挂机'],
   ['travel', '地图传送'], ['npcs', 'NPC'], ['bosses', '首领'],
   ['inbox', '收件箱'], ['mail', '写邮件'], ['batch', '批量邮寄'], ['friends', '好友'], ['group', '队伍'], ['guild', '帮会'],
 ];
@@ -366,6 +366,7 @@ onUnmounted(() => {
         <button v-for="[key, label] in panels" :key="key" :aria-pressed="panel === key" @click="openPanel(key)">
           {{ label }}<b v-if="key === 'inbox' && unread">{{ unread }}</b>
           <b v-if="key === 'group' && (records.invitation || records.requests?.length)">待处理</b>
+          <b v-if="key === 'energy' && records.energy?.running">运行中</b>
           <b v-if="key === 'batch' && state.batchRunning">运行中</b>
         </button>
       </nav>
@@ -513,7 +514,7 @@ onUnmounted(() => {
             :panel="panel" :data="records" :state="state" />
           <Explore v-if="['routines', 'available', 'resources', 'world'].includes(panel)" :key="panel"
             :api="api" :state="state" :panel="panel" :data="records" @locate="locateMap" />
-          <Adventures v-if="['mounts', 'raids'].includes(panel)" :key="panel"
+          <Adventures v-if="['mounts', 'raids', 'energy'].includes(panel)" :key="panel"
             :api="api" :state="state" :panel="panel" :data="records" />
           <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo" />
           <div v-show="['inventory', 'mail'].includes(panel)" class="content-grid">

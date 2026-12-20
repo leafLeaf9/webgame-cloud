@@ -219,6 +219,7 @@ function emptyRecords() {
   return {
     dialog: null, group: [], requests: [], invitation: null, groupMode: 0, gathering: null,
     friends: [], tasks: [], routines: [], activities: null, letters: [], npcs: [], bosses: null,
+    energy: { running: false, template: null },
     mounts: [], collection: null, raids: null, progress: null, recruitment: null,
     character: null, pets: [], skillVersion: 0, guildRoutines: [], available: [], world: [],
   };
@@ -446,6 +447,35 @@ export class RoleRecords {
         data.progress = rows;
         break;
       }
+      case 585:
+      case 586: {
+        // 挂机过程中只更新战力、剩余活力与挂机点，不清空原先选择的收益类型。
+        const info = { ability: r.i32(), available: r.i32() };
+        if (command === 585) {
+          info.income = r.i32();
+          info.multiple = r.i32();
+        }
+        info.points = r.string();
+        r.end();
+        Object.assign(data.energy, info);
+        break;
+      }
+      case 587:
+        data.energy.running = r.i32() === 1;
+        s.log('info', data.energy.running ? '活力挂机已开始' : '活力挂机已停止', 'daily');
+        break;
+      case 588: {
+        const exp = r.i32();
+        const spirit = r.i32();
+        r.take(8); // 双倍、三倍的点数消耗，普通倍率不需要
+        const seconds = r.i32();
+        r.end();
+        data.energy.template = { exp, spirit, seconds };
+        break;
+      }
+      case 589:
+        data.energy.enabled = r.i32() !== 0;
+        break;
       case 674: {
         const rows = list(r, r.i32(), () => ({ id: r.string(), name: plainText(r.string()), players: r.i32() }));
         r.end();
@@ -665,6 +695,9 @@ export class RoleRecords {
     if (!target || !map || map.id !== mapId || !nearby(map, target)) {
       throw new Error('当前位置不在采集点附近');
     }
+    if (this.data.energy.running) {
+      throw new Error('请先停止活力挂机');
+    }
     if (this.data.gathering || this.data.group.length || s.inBattle) {
       throw new Error('请在单人、非战斗且未采集的状态下操作');
     }
@@ -785,6 +818,44 @@ export class RoleRecords {
       }
       return command === 42 || (taskId !== undefined && taskId === dialog.taskId);
     }, true);
+  }
+
+  energy({ roleId, action, amount, income }) {
+    const state = this.data.energy;
+    const packet = (op, key = 0, value = 0) => [46, new Writer().i32(351).i32(op).i32(key).i32(value)];
+    if (action === 'stop' && state.running) {
+      return this.perform('停止活力挂机', roleId, packet(0), e => e.command === 587 && !state.running);
+    }
+    if (state.enabled === false || state.running || this.session.inBattle) {
+      throw new Error('当前状态不能进行此操作');
+    }
+    if (action === 'query') {
+      // 首次还需模板。两条回包无固定先后，后续只刷新当前值。
+      let received = false;
+      return this.perform('读取活力', roleId, packet(state.template ? 3 : 4), ({ command }) => {
+        if (command === 585) {
+          received = true;
+        }
+        return received && Boolean(state.template);
+      });
+    }
+    if (action !== 'start' || !state.template || ![0, 1].includes(income) || ![0, 50, 100].includes(amount)) {
+      throw new Error('请查询活力并选择挂机参数');
+    }
+    if (this.data.gathering) {
+      throw new Error('请等待采集结束');
+    }
+    if (state.multiple !== 0) {
+      throw new Error('仅支持普通倍率，请先在客户端切换为普通倍率并刷新');
+    }
+    if (state.available < (amount || 1)) {
+      throw new Error('剩余活力不足');
+    }
+    this.checkAction(roleId);
+    // 数量使用选项序号，0 表示全部。只在明确点击开始后发送设置，最终以 S587 为准。
+    this.session.send(...packet(5, 0, amount / 50));
+    this.session.send(...packet(5, 1, income));
+    return this.perform('开始活力挂机', roleId, packet(1), e => e.command === 587 && state.running);
   }
 
   raid({ roleId, action, id }) {
