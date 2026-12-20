@@ -224,6 +224,7 @@ export class DailyActions {
         r.i32();
         r.i32();
         r.end();
+        s.records.stopGather();
         state.map = map;
         s.records.data.npcs = [];
         s.records.data.dialog = null;

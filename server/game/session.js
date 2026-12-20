@@ -52,6 +52,7 @@ export class GameSession extends EventEmitter {
     this.icons = icons;
     this.daily = new DailyActions(this);
     this.records = new RoleRecords(this);
+    this.fleeVersion = 0;
     this.on('disconnected', () => {
       this.inBattle = false;
     });
@@ -402,6 +403,27 @@ export class GameSession extends EventEmitter {
     this.disconnect();
     clearInterval(this.watchdog);
   }
+  flee({ roleId, version }) {
+    const battle = this.records.data.battle;
+    if (this.state !== 'online' || !this.selectedRole || this.selectedRole.id !== roleId || !this.inBattle) {
+      throw new Error('当前角色未在战斗中');
+    }
+    const expired = !battle?.sceneEscape && battle?.deadline && Date.now() >= battle.deadline;
+    if (!battle?.canFlee || version !== battle.version || expired) {
+      throw new Error('当前回合不可逃跑，请等待角色行动');
+    }
+    // 场景逃跑与回合菜单是两个入口。宠物菜单中的 C39 是召回，只能使用场景入口。
+    battle.canFlee = false;
+    this.emit('records');
+    if (battle.sceneEscape) {
+      this.send(46, new Writer().i32(1012).i32(0).i32(0).i32(0));
+    } else {
+      this.send(39);
+    }
+    this.log('info', '已提交逃跑请求，等待服务器处理', 'daily');
+    return { sent: true };
+  }
+
   send(command, writer = new Writer()) {
     if (!this.transport) throw new Error('游戏连接已断开');
     this.transport.send(command, writer.build());
@@ -478,6 +500,8 @@ export class GameSession extends EventEmitter {
       case 62:
       case 63:
       case 67:
+      case 68:
+      case 69:
       case 70:
       case 71:
       case 72:
@@ -491,6 +515,8 @@ export class GameSession extends EventEmitter {
       case 107:
       case 113:
       case 114:
+      case 115:
+      case 116:
       case 121:
       case 122:
       case 123:
@@ -504,6 +530,14 @@ export class GameSession extends EventEmitter {
       case 289:
       case 290:
       case 291:
+      case 292:
+      case 293:
+      case 674:
+      case 675:
+      case 676:
+      case 277:
+      case 990:
+      case 991:
       case 673:
         this.records.handle(command, r);
         break;
@@ -621,9 +655,51 @@ export class GameSession extends EventEmitter {
         this.update();
         break;
       }
-      case 42:
+      case 42: {
+        this.inBattle = true;
+        this.records.stopGather();
+        this.records.data.dialog = null;
+        const type = r.i16();
+        const leader = this.records.data.group[0];
+        // 官方场景按钮只为单人或队长的普通 PvE 战斗开放，进场即可用。
+        const sceneEscape = type === 1 && (!leader || leader.id === this.selectedRole?.id);
+        this.records.data.battle = {
+          watch: Boolean(type & 12), sceneEscape, canFlee: sceneEscape, version: ++this.fleeVersion,
+        };
+        this.emit('records', { command });
+        break;
+      }
+      case 43: {
+        const seconds = r.i32();
+        const battle = this.records.data.battle;
+        if (battle && !battle.sceneEscape && seconds !== 1000) {
+          battle.deadline = Date.now() + seconds * 1000;
+          this.emit('records');
+        }
+        break;
+      }
+      case 44: {
+        const battle = this.records.data.battle;
+        if (battle && !battle.watch) {
+          const actor = r.i16();
+          const mask = r.i32();
+          battle.canFlee = battle.sceneEscape || (actor === 0 && Boolean(mask & 512));
+          battle.version = ++this.fleeVersion;
+          this.emit('records');
+        }
+        break;
+      }
+      case 46:
+        if (this.records.data.battle && !this.records.data.battle.sceneEscape) {
+          this.records.data.battle.canFlee = false;
+          this.records.data.battle.deadline = null;
+          this.emit('records');
+        }
+        break;
       case 47:
-        this.inBattle = command === 42;
+        this.inBattle = false;
+        this.records.data.battle = null;
+        this.emit('records', { command });
         break;
       case 83: {
         const reply = replyHeartbeat(buffer, this.heartbeatAuth);

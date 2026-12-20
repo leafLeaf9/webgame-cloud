@@ -5,6 +5,7 @@ const props = defineProps(['api', 'panel', 'data', 'state']);
 const emit = defineEmits(['locate']);
 const titles = { routines: '日常任务', available: '可接任务 NPC', resources: '当前地图采集点', world: '世界地图' };
 const word = ref('');
+const count = ref(1);
 const category = ref('全部');
 const hideDone = ref(false);
 const selected = ref(null);
@@ -71,14 +72,19 @@ watch(() => props.state.state, () => {
 });
 
 async function gather(row) {
-  if (!confirm('确认开始采集「' + row.name + '」？可能消耗活力或工具耐久。')) {
+  if (!Number.isSafeInteger(count.value) || count.value < 1) {
+    error.value = '采集次数应为正整数';
+    return;
+  }
+  if (!confirm('确认采集「' + row.name + '」' + count.value + ' 次？可能消耗活力或工具耐久。')) {
     return;
   }
   loading.value = true;
   error.value = '';
   try {
     await props.api('/gather', {
-      roleId: props.state.selectedRole.id, mapId: props.state.daily.map?.id, npcId: row.id, x: row.x, y: row.y,
+      roleId: props.state.selectedRole.id, mapId: props.state.daily.map?.id,
+      npcId: row.id, x: row.x, y: row.y, count: count.value,
     });
   } catch (e) {
     error.value = e.message;
@@ -127,9 +133,10 @@ async function queryMap(row) {
       </button>
       <span class="muted">未完成 / 总数</span>
     </div>
-    <p v-if="panel === 'resources'" class="muted">
-      {{ data.gathering ? '正在' + data.gathering : '仅可采集当前位置附近的资源。产出以背包更新为准。' }}
-    </p>
+    <div v-if="panel === 'resources'" class="operation-row">
+      <label>采集次数 <input v-model.number="count" type="number" min="1" step="1" :disabled="busy" /></label>
+      <span class="muted">{{ data.gathering ? '正在' + data.gathering : '仅限附近资源。产出以背包更新为准。' }}</span>
+    </div>
     <p v-if="error" class="inline-warning" role="alert">{{ error }}</p>
     <p v-if="!rows.length" class="muted">
       {{ state.state !== 'online' ? '请先登录角色' : world && !maps.length ? '先读取世界地图' : '暂无匹配记录' }}

@@ -17,6 +17,14 @@ const error = ref('');
 const loading = ref(false);
 const letter = ref(null);
 const reward = ref(null);
+const modes = ['队长审批', '直接加入', '队员可审批'];
+const leader = computed(() => !!props.data.group?.length && props.data.group[0].id === props.state.selectedRole?.id);
+const applicants = computed(() => {
+  if (!props.data.group?.length) {
+    return props.data.invitation ? [props.data.invitation] : [];
+  }
+  return leader.value || props.data.groupMode === 2 ? props.data.requests || [] : [];
+});
 const dialog = computed(() => props.data.dialog);
 watch(() => dialog.value?.version, () => {
   reward.value = null;
@@ -80,6 +88,18 @@ function respond(option) {
   }
 }
 
+function setMode(mode) {
+  if (mode !== 1 || confirm('启用后，申请者可直接加入队伍，确认修改？')) {
+    operate('/group', { action: 'mode', mode });
+  }
+}
+
+function transfer(row) {
+  if (confirm('确认将队长移交给「' + row.name + '」？')) {
+    operate('/group', { action: 'transfer', id: row.id });
+  }
+}
+
 function changeGroup() {
   const joined = list.value.length > 0;
   if (!joined || confirm('确认离开当前队伍？')) {
@@ -127,6 +147,21 @@ async function request(row) {
       <label v-if="filterName" class="check"><input v-model="filter" type="checkbox" />仅{{ filterName }}</label>
     </div>
     <p v-if="error" role="alert" class="inline-warning">{{ error }}</p>
+    <template v-if="panel === 'group'">
+      <div v-if="list.length" class="tool-menu">
+        <span class="muted">入队设置</span>
+        <button v-for="(mode, i) in modes" :key="i" :aria-pressed="data.groupMode === i"
+          :disabled="pending || !leader || data.groupMode === i" @click="setMode(i)">{{ mode }}</button>
+      </div>
+      <div v-for="person in applicants" :key="person.id" class="operation-row">
+        <strong>{{ list.length ? '申请' : '邀请' }} · {{ person.name }}</strong>
+        <span>{{ person.job }} · {{ person.level }} 级</span>
+        <button v-for="accept in [true, false]" :key="String(accept)" class="button secondary" :disabled="pending"
+          @click="operate('/group', { action: list.length ? 'request' : 'invitation', id: person.id, accept })">
+          {{ accept ? '同意' : '拒绝' }}
+        </button>
+      </div>
+    </template>
     <article v-if="panel === 'npcs' && dialog" class="dialog">
       <strong>{{ dialog.name }} {{ dialog.title }}</strong>
       <p v-for="line in [dialog.text, dialog.description, dialog.condition, dialog.members].filter(Boolean)">
@@ -192,7 +227,11 @@ async function request(row) {
           <tr v-for="row in rows" :key="row.id">
             <td>{{ row.id === list[0].id ? '队长' : '队员' }}</td><td>{{ row.name }}</td>
             <td>{{ row.level }}</td><td>{{ row.job }}</td><td>{{ row.guild || '—' }}</td>
-            <td>{{ row.fighting ? '战斗中' : '非战斗' }}</td>
+            <td>
+              {{ row.fighting ? '战斗中' : '非战斗' }}
+              <button v-if="leader && row.id !== list[0].id" class="text-button" :disabled="pending"
+                @click="transfer(row)">移交队长</button>
+            </td>
           </tr>
         </tbody>
       </table>

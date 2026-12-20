@@ -81,6 +81,63 @@ export function readPet(r) {
   return pet;
 }
 
+// 骑宠经验是两个无符号 32 位字段组成的整数，传给浏览器前转为十进制字符串。
+export function readMount(r) {
+  const row = {
+    id: r.string(), name: plainText(r.string()), level: r.i32(), loyalty: r.i32(), life: r.i32(), lifeMax: r.i32(),
+    exp: r.take(8).readBigUInt64BE().toString(), expMax: r.take(8).readBigUInt64BE().toString(),
+  };
+  r.take(16 * 4); // 生命、法力、五项属性、攻防等基础数值、剩余点数及加成
+  r.string();
+  r.string();
+  row.riding = r.i32();
+  row.state = r.i32();
+  row.loyaltyMax = r.i32();
+  r.take(11 * 4);
+  row.growth = r.string();
+  r.take(5 * 4);
+  row.bind = r.i32();
+  r.i32();
+  row.levelMax = r.i32();
+  r.take(17 * 4); // 性别至携带等级
+  r.string();
+  r.take(12);
+  const contracts = r.i16();
+  for (let i = 0; i < contracts; i++) {
+    r.string();
+  }
+  row.learn = r.i32();
+  row.skillPoints = r.i16();
+  row.focus = r.i16();
+  row.focusMax = r.i16();
+  r.take(r.i16() * 4);
+  r.i16();
+  row.model = r.i32();
+  row.talents = [];
+  if (r.take(1)[0]) {
+    // 天赋固定三栏，新洗出的候选值在末尾，不覆盖当前生效的属性。
+    for (let i = 0; i < 3; i++) {
+      const level = r.i32();
+      r.string();
+      r.take(8);
+      const title = plainText(r.string());
+      const count = r.i32();
+      const properties = [];
+      for (let j = 0; j < count; j++) {
+        properties.push(plainText(r.string()));
+      }
+      row.talents.push({ level, title, properties });
+    }
+    if (r.take(1)[0]) {
+      for (let i = 0; i < 3; i++) {
+        r.string();
+        r.string();
+      }
+    }
+  }
+  return row;
+}
+
 // S76 的值为 int，S93 为字符串。只更新已知的角色或宠物属性。
 const fields = {
   1: 'hp', 2: 'hpMax', 3: 'mp', 4: 'mpMax', 5: 'sp', 6: 'spMax', 7: 'exp', 8: 'expMax', 9: 'level',
@@ -88,13 +145,14 @@ const fields = {
   19: 'defense', 20: 'speed', 21: 'spirit', 22: 'restore', 24: 'life', 25: 'lifeMax', 26: 'loyalty',
   27: 'loyaltyMax', 28: 'silver', 29: 'silverNote', 30: 'gold', 31: 'goldNote', 34: 'skillPoints',
   35: 'usedPoints', 44: 'savvy', 49: 'bind', 50: 'name', 52: 'party', 54: 'job', 91: 'rating', 108: 'magicAttack',
-  109: 'magicDefense', 1012: 'state', 10011: 'growth',
+  109: 'magicDefense', 142: 'focus', 143: 'focusMax', 1011: 'riding', 1012: 'state', 10011: 'growth',
 };
 
 export function updateProperties(r, data, strings) {
   const type = r.i32();
   const id = r.string();
-  const target = type === 0 ? data.character : data.pets.find(pet => pet.id === id);
+  const mount = data.mounts?.find(row => row.id === id);
+  const target = mount || (type === 0 ? data.character : data.pets.find(pet => pet.id === id));
   if (!target) {
     return false;
   }

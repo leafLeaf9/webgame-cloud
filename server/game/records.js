@@ -2,13 +2,13 @@ import { inflateSync } from 'node:zlib';
 import { Reader, Writer } from './codec.js';
 import { plainText } from './parsers.js';
 import { dialogCommand, readDialog } from './dialog.js';
+import { readCharacter, readMount, readPet, readSkill, updateProperties } from './character.js';
 
 // 入场坐标是像素，NPC 使用交错路点。地图传送后仍需核对实际落点。
 function nearby(map, npc) {
   const x = npc.x * 64 + (npc.y % 2) * 32;
   return Math.abs(map.x - x) / 64 + Math.abs(map.y - npc.y * 16) / 32 <= 1;
 }
-import { readCharacter, readPet, readSkill, updateProperties } from './character.js';
 
 function unpack(r) {
   const block = r.take(r.u16());
@@ -217,8 +217,9 @@ function replaceById(rows, row) {
 
 function emptyRecords() {
   return {
-    dialog: null, group: [], gathering: null,
+    dialog: null, group: [], requests: [], invitation: null, groupMode: 0, gathering: null,
     friends: [], tasks: [], routines: [], activities: null, letters: [], npcs: [], bosses: null,
+    mounts: [], collection: null, raids: null, progress: null, recruitment: null,
     character: null, pets: [], skillVersion: 0, guildRoutines: [], available: [], world: [],
   };
 }
@@ -257,8 +258,46 @@ export class RoleRecords {
         }
         break;
       }
+      case 292:
+      case 293: {
+        r.i32();
+        const rows = list(r, command === 293 ? r.i32() : 1, readMount);
+        r.end();
+        if (command === 293) {
+          data.mounts = rows;
+        } else {
+          replaceById(data.mounts, rows[0]);
+        }
+        break;
+      }
+      case 990:
+      case 991: {
+        const level = r.i32();
+        const properties = list(r, r.i32(), () => plainText(r.string()));
+        if (command === 990) {
+          const entries = list(r, r.i32(), () => {
+            const id = r.i32();
+            const name = plainText(r.string());
+            r.i32();
+            return { id, name, active: r.take(1)[0] !== 0 };
+          });
+          r.end();
+          data.collection = { level, properties, entries };
+        } else {
+          const id = r.i32();
+          const active = r.take(1)[0] !== 0;
+          r.end();
+          const entry = data.collection?.entries.find(item => item.id === id);
+          if (entry) {
+            Object.assign(data.collection, { level, properties });
+            entry.active = active;
+          }
+        }
+        break;
+      }
       case 79: {
         const id = r.string();
+        data.mounts = data.mounts.filter(row => row.id !== id);
         data.pets = data.pets.filter(row => row.id !== id);
         this.skills = this.skills.filter(row => row.owner !== id);
         data.skillVersion++;
@@ -266,7 +305,7 @@ export class RoleRecords {
       }
       case 142: {
         const id = r.string();
-        const pet = data.pets.find(row => row.id === id);
+        const pet = data.mounts.find(row => row.id === id) || data.pets.find(row => row.id === id);
         if (pet) {
           pet.name = r.string();
         }
@@ -337,11 +376,40 @@ export class RoleRecords {
         const group = list(r, r.i32(), readMember);
         r.end();
         data.group = group;
+        data.invitation = null;
+        data.requests = data.requests.filter(row => !group.some(member => member.id === row.id));
+        break;
+      }
+      case 68:
+      case 69: {
+        const row = { id: r.i32(), name: plainText(r.string()), job: plainText(r.string()), level: r.i32() };
+        r.end();
+        if (command === 68) {
+          replaceById(data.requests, row);
+        } else {
+          // 官方邀请弹窗只保留最后一次邀请，新的邀请替换旧弹窗。
+          data.invitation = row;
+        }
         break;
       }
       case 70:
         data.group = [];
+        data.requests = [];
+        data.invitation = null;
+        data.groupMode = 0;
         break;
+      case 115: {
+        const id = r.i32();
+        r.end();
+        data.requests = data.requests.filter(row => row.id !== id);
+        break;
+      }
+      case 116: {
+        const mode = r.i32();
+        r.end();
+        data.groupMode = mode;
+        break;
+      }
       case 71:
       case 72: {
         // 视觉状态可能整批广播，只有当前角色的采集位变化才通知网页。
@@ -366,6 +434,46 @@ export class RoleRecords {
           return;
         }
         data.gathering = gathering;
+        break;
+      }
+      case 277: {
+        const rows = list(r, r.i32(), () => {
+          const id = r.string();
+          r.string(); // 副本实例编号
+          return { id, name: plainText(r.string()), progress: r.i32() };
+        });
+        r.end();
+        data.progress = rows;
+        break;
+      }
+      case 674: {
+        const rows = list(r, r.i32(), () => ({ id: r.string(), name: plainText(r.string()), players: r.i32() }));
+        r.end();
+        data.raids = rows;
+        data.recruitment = null;
+        this.raidRefreshAt = Date.now() + 300000;
+        break;
+      }
+      case 675:
+      case 676: {
+        const id = r.string();
+        const teams = command === 676;
+        const rows = list(r, r.i32(), () => {
+          if (teams) {
+            r.string(); // 队伍编号
+          }
+          r.i32();
+          const name = plainText(r.string());
+          const level = r.i32();
+          const detail = plainText(r.string());
+          const progress = r.i32();
+          const jobs = teams ? r.i32() : null;
+          return { name, level, detail, progress, jobs };
+        });
+        r.end();
+        if (data.raids?.some(row => row.id === id)) {
+          data.recruitment = { id, teams, rows };
+        }
         break;
       }
       case 673: {
@@ -511,7 +619,7 @@ export class RoleRecords {
     s.emit('records', { command, taskId });
   }
 
-  async perform(action, roleId, packet, matches, consumeDialog = false) {
+  checkAction(roleId) {
     const s = this.session;
     if (s.state !== 'online' || !s.selectedRole || s.selectedRole.id !== roleId) {
       throw new Error('当前角色已变更，请重新选择');
@@ -520,6 +628,12 @@ export class RoleRecords {
     if (s.busy || s.batchRunning || state.pending || state.queue) {
       throw new Error('请等待当前操作完成');
     }
+  }
+
+  async perform(action, roleId, packet, matches, consumeDialog = false) {
+    this.checkAction(roleId);
+    const s = this.session;
+    const state = s.daily.state;
     state.pending = action;
     s.update();
     // 使用现有会话互斥与断线取消机制，只有匹配的服务器推送才确认本次请求。
@@ -544,7 +658,7 @@ export class RoleRecords {
     }
   }
 
-  gather({ roleId, mapId, npcId, x, y }) {
+  checkResource({ mapId, npcId, x, y }) {
     const s = this.session;
     const map = s.daily.state.map;
     const target = this.data.npcs.find(n => n.id === npcId && n.type === 5 && n.x === x && n.y === y);
@@ -554,21 +668,109 @@ export class RoleRecords {
     if (this.data.gathering || this.data.group.length || s.inBattle) {
       throw new Error('请在单人、非战斗且未采集的状态下操作');
     }
-    // 资源点与 NPC 共用点击请求。开始采集不代表获得物品，产出以背包更新为准。
-    return this.perform('开始采集', roleId, [22, new Writer().i32(npcId)], () => Boolean(this.data.gathering));
+    return target;
+  }
+
+  gather(input) {
+    const { roleId, npcId, count = 1 } = input;
+    if (!Number.isSafeInteger(count) || count < 1) {
+      throw new Error('采集次数应为正整数');
+    }
+    const target = this.checkResource(input);
+    if (count === 1) {
+      return this.perform('开始采集', roleId, [22, new Writer().i32(npcId)], () => Boolean(this.data.gathering));
+    }
+    this.checkAction(roleId);
+    return this.repeatGather(input, target.name);
+  }
+
+  stopGather() {
+    const run = this.session.daily.state.collect;
+    if (run) {
+      run.stopping = true;
+      this.session.emit('records');
+      this.session.update();
+    }
+  }
+
+  async repeatGather(input, name) {
+    const s = this.session;
+    const state = s.daily.state;
+    const run = { name, total: input.count, done: 0, stopping: false };
+    state.collect = run;
+    state.pending = '连续采集';
+    this.data.dialog = null;
+    s.emit('records');
+    s.update();
+    try {
+      while (run.done < run.total) {
+        if (run.done) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        if (run.stopping || state !== s.daily.state) {
+          break;
+        }
+        this.checkResource(input);
+        // 先监听再发送，开始和结束可能在同一个 TCP 批次到达。只统计完整周期，不推断产量。
+        let started = false;
+        const reply = s.waitFor('records', event => {
+          if (run.stopping) {
+            return true;
+          }
+          if (this.data.group.length) {
+            throw new Error('已加入队伍，停止连续采集');
+          }
+          if (![71, 72].includes(event?.command)) {
+            return false;
+          }
+          if (this.data.gathering) {
+            started = true;
+            return false;
+          }
+          return started;
+        }, 60000);
+        try {
+          s.send(22, new Writer().i32(input.npcId));
+          await reply.promise;
+        } finally {
+          reply.cancel();
+        }
+        if (run.stopping || state !== s.daily.state) {
+          break;
+        }
+        run.done++;
+        s.update();
+      }
+      return run;
+    } catch (error) {
+      if (state === s.daily.state) {
+        s.log('warn', '采集已中断：' + error.message, 'daily');
+      }
+      throw error;
+    } finally {
+      state.collect = null;
+      state.pending = '';
+      if (state === s.daily.state) {
+        s.log('info', '采集已结束，确认周期 ' + run.done + '/' + run.total + '，产出以背包更新为准', 'daily');
+        s.update();
+      }
+    }
   }
 
   talk({ roleId, mapId, npcId }) {
     const map = this.session.daily.state.map;
     const npc = this.data.npcs.find(row => row.id === npcId && row.type === 1);
+    if (this.session.inBattle || this.data.gathering) {
+      throw new Error('请等待战斗或采集结束');
+    }
     if (!map || map.id !== mapId || !npc || !nearby(map, npc)) {
-      throw new Error('请先到达当前地图的对话 NPC 身旁');
+      throw new Error('请先到达当前地图的目标身旁');
     }
     if (this.data.group.length && this.data.group[0].id !== roleId) {
       throw new Error('请由队长发起对话');
     }
     return this.perform('交谈', roleId, [22, new Writer().i32(npcId)], ({ command }) =>
-      [29, 30, 31, 105].includes(command) && this.data.dialog?.npcId === npcId);
+      command === 42 || ([29, 30, 31, 105].includes(command) && this.data.dialog?.npcId === npcId));
   }
 
   respond(input) {
@@ -581,8 +783,50 @@ export class RoleRecords {
       if ([29, 30, 31, 105].includes(command)) {
         return this.data.dialog?.npcId === dialog.npcId;
       }
-      return taskId !== undefined && taskId === dialog.taskId;
+      return command === 42 || (taskId !== undefined && taskId === dialog.taskId);
     }, true);
+  }
+
+  raid({ roleId, action, id }) {
+    if (action === 'progress') {
+      const packet = [46, new Writer().i32(299).i32(1).i32(0).i32(0)];
+      return this.perform('查询副本进度', roleId, packet, event => event.command === 277);
+    }
+    if (action === 'list') {
+      // 官方招募面板的副本目录缓存五分钟，不影响按副本查询报名情况。
+      if (this.data.raids && Date.now() < this.raidRefreshAt) {
+        this.checkAction(roleId);
+        return { cached: true };
+      }
+      const packet = [46, new Writer().i32(655).i32(0).i32(0).i32(0)];
+      return this.perform('读取副本目录', roleId, packet, event => event.command === 674);
+    }
+    if (!['teams', 'players'].includes(action) || !this.data.raids?.some(row => row.id === id)) {
+      throw new Error('请从当前副本目录中选择副本');
+    }
+    const teams = action === 'teams';
+    const packet = [181, new Writer().i32(teams ? 657 : 656).string(id).string('').string('')];
+    return this.perform(teams ? '查询招募队伍' : '查询报名玩家', roleId, packet, event =>
+      event.command === (teams ? 676 : 675) && this.data.recruitment?.id === id);
+  }
+
+  mount({ roleId, action, id, enable, confirmBind }) {
+    if (action === 'collection') {
+      const packet = [181, new Writer().i32(982).string('1').string('').string('')];
+      return this.perform('查询骑宠宝鉴', roleId, packet, event => event.command === 990);
+    }
+    const row = this.data.mounts.find(item => item.id === id);
+    const ride = action === 'ride';
+    const active = item => ride ? Number(item.riding) === 1 : Boolean(item.state & 4);
+    if (!row || (!ride && action !== 'control') || typeof enable !== 'boolean' || active(row) === enable) {
+      throw new Error('骑宠状态已变化，请重新选择');
+    }
+    if (enable && Number(row.bind) === 0 && confirmBind !== true) {
+      throw new Error('操作可能绑定骑宠，请先确认');
+    }
+    const w = new Writer().i32(enable ? 325 : 326).string(id).string(ride ? '1' : '2').string('');
+    return this.perform(ride ? '切换骑乘' : '切换驾驭', roleId, [181, w], () =>
+      this.data.mounts.some(item => item.id === id && active(item) === enable));
   }
 
   pet({ roleId, id, battle, confirmBind }) {
@@ -598,15 +842,47 @@ export class RoleRecords {
       this.data.pets.some(row => row.id === id && Number(row.state) === Number(battle)));
   }
 
-  group({ roleId, action }) {
-    const members = this.data.group;
+  group({ roleId, action, id, accept, mode }) {
+    const data = this.data;
+    const members = data.group;
+    const leader = members[0]?.id === roleId;
+    const packetFor = (code, first, second = 0) => [46, new Writer().i32(code).i32(first).i32(second).i32(0)];
+    if (action === 'mode' && leader && [0, 1, 2].includes(mode) && mode !== data.groupMode) {
+      return this.perform('修改入队设置', roleId, packetFor(245, mode), ({ command }) =>
+        command === 116 && data.groupMode === mode);
+    }
+    if (action === 'transfer' && leader && id !== roleId && members.some(row => row.id === id)) {
+      return this.perform('移交队长', roleId, packetFor(51, id), ({ command }) =>
+        command === 67 && data.group[0]?.id === id);
+    }
+    const application = action === 'request' && (leader || (members.length && data.groupMode === 2))
+      && data.requests.some(row => row.id === id);
+    const invited = action === 'invitation' && !members.length && data.invitation && data.invitation.id === id;
+    if ((application || invited) && typeof accept === 'boolean') {
+      this.checkAction(roleId);
+      const packet = packetFor(application ? 52 : 53, id, Number(accept));
+      // 拒绝没有专用成功回包，按客户端行为移除提示。接受后以实际成员列表为准。
+      if (!accept) {
+        this.session.send(...packet);
+        if (application) {
+          data.requests = data.requests.filter(row => row.id !== id);
+        } else {
+          data.invitation = null;
+        }
+        this.session.emit('records');
+        this.session.log('info', '已发送拒绝入队回复', 'daily');
+        return { sent: true };
+      }
+      return this.perform(application ? '批准入队' : '接受邀请', roleId, packet, ({ command }) =>
+        command === 67 && data.group.some(row => row.id === id) && data.group.some(row => row.id === roleId));
+    }
     if (action === 'create' && !members.length) {
-      const packet = [46, new Writer().i32(47).i32(0).i32(0).i32(0)];
+      const packet = packetFor(47, 0);
       return this.perform('创建队伍', roleId, packet, ({ command }) =>
         command === 67 && this.data.group[0]?.id === roleId);
     }
     if (action === 'exit' && members.some(member => member.id === roleId)) {
-      const packet = [46, new Writer().i32(49).i32(0).i32(0).i32(0)];
+      const packet = packetFor(49, 0);
       return this.perform('离开队伍', roleId, packet, ({ command }) => command === 70);
     }
     throw new Error('队伍状态或操作已变更');

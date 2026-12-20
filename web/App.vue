@@ -5,13 +5,15 @@ import Daily from './Daily.vue';
 import Records from './Records.vue';
 import Character from './Character.vue';
 import Explore from './Explore.vue';
+import Adventures from './Adventures.vue';
 
 const gauges = [['hp', '生命'], ['mp', '法力'], ['sp', '怒气'], ['exp', '经验']];
 
 const panels = [
-  ['connection', '登录'], ['character', '角色'], ['pets', '宠物'], ['skills', '技能'], ['inventory', '背包'],
+  ['connection', '登录'], ['character', '角色'], ['pets', '宠物'], ['mounts', '骑宠'],
+  ['skills', '技能'], ['inventory', '背包'],
   ['daily', '每日签到'], ['live', '活跃度'], ['activities', '活动'], ['tasks', '已接任务'], ['routines', '日常任务'],
-  ['available', '可接任务'], ['resources', '采集点'], ['world', '世界地图'],
+  ['available', '可接任务'], ['resources', '采集点'], ['world', '世界地图'], ['raids', '副本'],
   ['travel', '地图传送'], ['npcs', 'NPC'], ['bosses', '首领'],
   ['inbox', '收件箱'], ['mail', '写邮件'], ['batch', '批量邮寄'], ['friends', '好友'], ['group', '队伍'], ['guild', '帮会'],
 ];
@@ -19,6 +21,11 @@ const panel = ref('connection');
 const dailyPanel = ref(null);
 const records = ref({});
 const unread = computed(() => records.value.letters?.filter(row => !row.read && row.box !== 1).length || 0);
+
+function flee() {
+  const body = { roleId: state.value.selectedRole.id, version: records.value.battle.version };
+  action(() => api('/battle/flee', body));
+}
 
 function openPanel(key) {
   panel.value = key;
@@ -344,6 +351,8 @@ onUnmounted(() => {
             {{ state.protection?.status === 'unlocked' ? '二级已解锁' : '查看二级保护' }}
           </button>
         </template>
+        <button v-if="isOnline && records.battle && !records.battle.watch" class="button secondary"
+          :disabled="loading || !records.battle.canFlee" @click="flee">战斗中 · 逃跑</button>
         <button class="button exit-button" :disabled="state.state === 'disconnected' || state.busy || loading"
           @click="action(async () => { await api('/disconnect', {}); openPanel('connection'); })">退出</button>
       </header>
@@ -356,9 +365,17 @@ onUnmounted(() => {
       <nav class="tool-menu" aria-label="工作台菜单">
         <button v-for="[key, label] in panels" :key="key" :aria-pressed="panel === key" @click="openPanel(key)">
           {{ label }}<b v-if="key === 'inbox' && unread">{{ unread }}</b>
+          <b v-if="key === 'group' && (records.invitation || records.requests?.length)">待处理</b>
           <b v-if="key === 'batch' && state.batchRunning">运行中</b>
         </button>
       </nav>
+      <div v-if="state.daily?.collect" class="operation-row">
+        <strong>
+          {{ state.daily.collect.name }} · 已结束 {{ state.daily.collect.done }}/{{ state.daily.collect.total }} 次
+        </strong>
+        <button class="button secondary" :disabled="state.daily.collect.stopping"
+          @click="api('/gather/stop', {}).catch(e => error = e.message)">停止后续采集</button>
+      </div>
       <div v-if="error" role="alert" class="banner error global-error">
         <strong>操作未完成</strong>{{ error
         }}<button @click="error = ''" aria-label="关闭错误">×</button>
@@ -496,6 +513,8 @@ onUnmounted(() => {
             :panel="panel" :data="records" :state="state" />
           <Explore v-if="['routines', 'available', 'resources', 'world'].includes(panel)" :key="panel"
             :api="api" :state="state" :panel="panel" :data="records" @locate="locateMap" />
+          <Adventures v-if="['mounts', 'raids'].includes(panel)" :key="panel"
+            :api="api" :state="state" :panel="panel" :data="records" />
           <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo" />
           <div v-show="['inventory', 'mail'].includes(panel)" class="content-grid">
             <section v-show="panel === 'inventory'" id="inventory" class="card inventory-card">
