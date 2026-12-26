@@ -1,3 +1,4 @@
+import { list } from './record-fields.js';
 import { Writer } from './codec.js';
 import { plainText } from './parsers.js';
 
@@ -72,9 +73,50 @@ function readLevels(r) {
 
 export function receiveRaid(records, command, r) {
   const s = records.session;
-  const raid = records.data.raid;
+  const data = records.data;
+  const raid = data.raid;
   const version = ++records.raidVersion;
   switch (command) {
+    case 277: {
+      const rows = list(r, r.i32(), () => {
+        const id = r.string();
+        r.string(); // 副本实例编号
+        return { id, name: plainText(r.string()), progress: r.i32() };
+      });
+      r.end();
+      data.progress = rows;
+      break;
+    }
+    case 674: {
+      const rows = list(r, r.i32(), () => ({ id: r.string(), name: plainText(r.string()), players: r.i32() }));
+      r.end();
+      data.raids = rows;
+      data.recruitment = null;
+      records.raidRefreshAt = Date.now() + 300000;
+      break;
+    }
+    case 675:
+    case 676: {
+      const id = r.string();
+      const teams = command === 676;
+      const rows = list(r, r.i32(), () => {
+        if (teams) {
+          r.string(); // 队伍编号
+        }
+        r.i32();
+        const name = plainText(r.string());
+        const level = r.i32();
+        const detail = plainText(r.string());
+        const progress = r.i32();
+        const jobs = teams ? r.i32() : null;
+        return { name, level, detail, progress, jobs };
+      });
+      r.end();
+      if (data.raids?.some(row => row.id === id)) {
+        data.recruitment = { id, teams, rows };
+      }
+      break;
+    }
     case 235: {
       const entry = readEntry(r);
       r.end();
@@ -188,7 +230,7 @@ export function receiveRaid(records, command, r) {
   s.emit('records', { command });
 }
 
-export function raidAction(records, { roleId, action, version, id }) {
+function operateRaid(records, { roleId, action, version, id }) {
   records.checkAction(roleId);
   const s = records.session;
   const { entry, bonus, levels, auto, tower } = records.data.raid;
@@ -246,4 +288,31 @@ export function raidAction(records, { roleId, action, version, id }) {
     }
   }
   throw new Error('副本操作已过期、次数不足或状态不允许');
+}
+
+export function raidAction(records, input) {
+  const { roleId, action, id } = input;
+  if (!['progress', 'list', 'teams', 'players'].includes(action)) {
+    return operateRaid(records, input);
+  }
+  if (action === 'progress') {
+    const packet = [46, new Writer().i32(299).i32(1).i32(0).i32(0)];
+    return records.perform('查询副本进度', roleId, packet, event => event.command === 277);
+  }
+  if (action === 'list') {
+    // 官方招募面板的副本目录缓存五分钟，不影响按副本查询报名情况。
+    if (records.data.raids && Date.now() < records.raidRefreshAt) {
+      records.checkAction(roleId);
+      return { cached: true };
+    }
+    const packet = [46, new Writer().i32(655).i32(0).i32(0).i32(0)];
+    return records.perform('读取副本目录', roleId, packet, event => event.command === 674);
+  }
+  if (!['teams', 'players'].includes(action) || !records.data.raids?.some(row => row.id === id)) {
+    throw new Error('请从当前副本目录中选择副本');
+  }
+  const teams = action === 'teams';
+  const packet = [181, new Writer().i32(teams ? 657 : 656).string(id).string('').string('')];
+  return records.perform(teams ? '查询招募队伍' : '查询报名玩家', roleId, packet, event =>
+    event.command === (teams ? 676 : 675) && records.data.recruitment?.id === id);
 }

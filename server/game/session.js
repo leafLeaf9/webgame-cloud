@@ -488,77 +488,6 @@ export class GameSession extends EventEmitter {
           this.phaseTimer.unref();
         }
         break;
-      case 20:
-      case 28:
-      case 29:
-      case 30:
-      case 31:
-      case 39:
-      case 57:
-      case 58:
-      case 61:
-      case 62:
-      case 63:
-      case 67:
-      case 68:
-      case 69:
-      case 70:
-      case 71:
-      case 72:
-      case 75:
-      case 76:
-      case 79:
-      case 80:
-      case 81:
-      case 92:
-      case 93:
-      case 105:
-      case 107:
-      case 113:
-      case 114:
-      case 115:
-      case 116:
-      case 121:
-      case 122:
-      case 123:
-      case 142:
-      case 184:
-      case 185:
-      case 186:
-      case 187:
-      case 188:
-      case 224:
-      case 289:
-      case 290:
-      case 291:
-      case 292:
-      case 293:
-      case 585:
-      case 586:
-      case 587:
-      case 588:
-      case 589:
-      case 235:
-      case 236:
-      case 237:
-      case 678:
-      case 679:
-      case 680:
-      case 735:
-      case 763:
-      case 764:
-      case 790:
-      case 792:
-      case 662:
-      case 674:
-      case 675:
-      case 676:
-      case 277:
-      case 990:
-      case 991:
-      case 673:
-        this.records.handle(command, r);
-        break;
       case 22:
       case 85:
       case 166:
@@ -773,7 +702,8 @@ export class GameSession extends EventEmitter {
         this.emit('guild-packet', buffer);
         break;
       default:
-        break; // 非核心玩法消息只计数，不累积原始包，防止长连接占用持续增长。
+        this.records.handle(command, r);
+        break;
     }
   }
   /** 监听先于发送注册，避免本机测试或快速回包造成确认消息丢失。 */

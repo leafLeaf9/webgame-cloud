@@ -3,7 +3,9 @@ import { Reader, Writer } from './codec.js';
 import { plainText } from './parsers.js';
 import { receiveRaid, raidAction } from './raid.js';
 import { runRoutines } from './routines.js';
-import { dialogCommand, readDialog } from './dialog.js';
+import { list, replaceById } from './record-fields.js';
+import { receiveTask, queryTasks } from './tasks.js';
+import { dialogCommand } from './dialog.js';
 import { readCharacter, readMount, readPet, readSkill, updateProperties } from './character.js';
 
 // NPC 对话可能继续弹窗，也可能直接进入战斗、切换场景或打开副本面板。
@@ -24,13 +26,6 @@ function unpack(r) {
   return new Reader(inflateSync(block, { maxOutputLength: 8 * 1024 * 1024 }));
 }
 
-function list(r, size, read) {
-  if (size < 0 || size > r.remaining) {
-    throw new Error('列表数量异常');
-  }
-  return Array.from({ length: size }, () => read(r));
-}
-
 function readFriend(r) {
   const id = r.i32();
   const name = r.string();
@@ -49,98 +44,11 @@ function readFriend(r) {
   return { id, name, job, level, online, position, type, affinity, relation, remark };
 }
 
-function readRoutine(r) {
-  const id = r.string();
-  const team = r.i16() === 1;
-  const title = plainText(r.string());
-  const level = r.string();
-  const location = plainText(r.string());
-  const npc = plainText(r.string());
-  const npcId = r.i32();
-  const mapId = r.i32();
-  const x = r.i16();
-  const y = r.i16();
-  const count = r.i16();
-  const finished = r.i16();
-  r.i16(); // 官方面板的显示标记
-  return { id, team, title, level, location, npc, npcId, mapId, x, y, count, finished };
-}
-
-// 帮会任务面板 S662 比日常简表 S123 多了接取条件、声望消耗和奖励明细。
-function readGuildTask(r) {
-  const row = {
-    id: r.string(), title: plainText(r.string()), level: r.string(), location: plainText(r.string()),
-    npc: plainText(r.string()), npcId: r.i32(), mapId: r.i32(), x: r.i16(), y: r.i16(),
-    count: r.i16(), finished: r.i16(),
-  };
-  r.i16();
-  row.exp = plainText(r.string());
-  row.coin = plainText(r.string());
-  row.reputation = r.i32();
-  row.activity = r.i32();
-  row.rewards = list(r, r.i16(), () => {
-    r.i32();
-    const count = r.i32();
-    const name = plainText(r.string());
-    r.string();
-    return { count, name, description: plainText(r.string()) };
-  });
-  row.requiredLevel = r.i32();
-  row.requiredRep = r.i32();
-  row.requiredMoney = plainText(r.string());
-  row.costRep = r.i32();
-  return row;
-}
-
-function readTaskReward(r) {
-  r.i32();
-  const count = r.i32();
-  const name = plainText(r.string());
-  r.string();
-  r.string();
-  r.i16();
-  return { count, name };
-}
-
-function readTask(r) {
-  const id = r.string();
-  r.i16(); // 是否可放弃
-  const group = plainText(r.string());
-  const title = plainText(r.string());
-  const description = plainText(r.string());
-  const location = plainText(r.string());
-  const npc = plainText(r.string());
-  const level = r.string();
-  r.string();
-  r.i16();
-  r.i16();
-  const objective = plainText(r.string());
-  const finishNpc = plainText(r.string());
-  const rewards = list(r, r.i32(), readTaskReward);
-  const choices = list(r, r.i32(), readTaskReward);
-  r.string();
-  r.string();
-  return { id, group, title, description, location, npc, level, objective, finishNpc, rewards, choices };
-}
-
 function readActivity(r) {
   return {
     id: r.i32(), name: plainText(r.string()), place: plainText(r.string()), time: plainText(r.string()),
     level: r.i32(), description: plainText(r.string()),
   };
-}
-
-function readNpc(r) {
-  const id = r.i32();
-  const name = plainText(r.string());
-  const type = r.i16();
-  const x = r.i16();
-  const y = r.i16();
-  r.string();
-  r.string();
-  r.i16();
-  const description = plainText(r.string());
-  return { id, name, type, x, y, description };
 }
 
 function readMember(r) {
@@ -240,15 +148,6 @@ function readLetter(r) {
   return { id, from, level, title, content, box, currency, silver, silverType, items };
 }
 
-function replaceById(rows, row) {
-  const index = rows.findIndex(item => item.id === row.id && item.box === row.box);
-  if (index < 0) {
-    rows.push(row);
-  } else {
-    rows[index] = row;
-  }
-}
-
 function emptyRecords() {
   return {
     dialog: null, group: [], requests: [], invitation: null, groupMode: 0, gathering: null,
@@ -280,7 +179,6 @@ export class RoleRecords {
     const data = this.data;
     // 官方好友、任务、日常和技能列表分别有独立的 zlib 压缩块。
     const r = [61, 107, 122, 224].includes(command) ? unpack(reader) : reader;
-    let taskId;
     switch (command) {
       case 20:
         data.character = readCharacter(r);
@@ -393,21 +291,21 @@ export class RoleRecords {
         data.skillVersion++;
         break;
       }
-      case 28: {
-        const rows = list(r, r.i16(), readNpc);
-        r.end();
-        data.npcs = rows.filter(row => row.type !== 15);
-        break;
-      }
+      case 28:
       case 29:
       case 30:
       case 31:
+      case 39:
+      case 61:
+      case 62:
+      case 63:
       case 92:
-      case 105: {
-        const dialog = readDialog(command, r);
-        data.dialog = { ...dialog, version: ++this.dialogVersion };
-        break;
-      }
+      case 105:
+      case 121:
+      case 122:
+      case 123:
+      case 662:
+        return receiveTask(this, command, r);
       case 67: {
         r.string();
         r.i32();
@@ -479,6 +377,10 @@ export class RoleRecords {
         break;
       }
       case 235:
+      case 277:
+      case 674:
+      case 675:
+      case 676:
       case 236:
       case 237:
       case 678:
@@ -490,16 +392,6 @@ export class RoleRecords {
       case 790:
       case 792:
         return receiveRaid(this, command, r);
-      case 277: {
-        const rows = list(r, r.i32(), () => {
-          const id = r.string();
-          r.string(); // 副本实例编号
-          return { id, name: plainText(r.string()), progress: r.i32() };
-        });
-        r.end();
-        data.progress = rows;
-        break;
-      }
       case 585:
       case 586: {
         // 挂机过程中只更新战力、剩余活力与挂机点，不清空原先选择的收益类型。
@@ -529,36 +421,6 @@ export class RoleRecords {
       case 589:
         data.energy.enabled = r.i32() !== 0;
         break;
-      case 674: {
-        const rows = list(r, r.i32(), () => ({ id: r.string(), name: plainText(r.string()), players: r.i32() }));
-        r.end();
-        data.raids = rows;
-        data.recruitment = null;
-        this.raidRefreshAt = Date.now() + 300000;
-        break;
-      }
-      case 675:
-      case 676: {
-        const id = r.string();
-        const teams = command === 676;
-        const rows = list(r, r.i32(), () => {
-          if (teams) {
-            r.string(); // 队伍编号
-          }
-          r.i32();
-          const name = plainText(r.string());
-          const level = r.i32();
-          const detail = plainText(r.string());
-          const progress = r.i32();
-          const jobs = teams ? r.i32() : null;
-          return { name, level, detail, progress, jobs };
-        });
-        r.end();
-        if (data.raids?.some(row => row.id === id)) {
-          data.recruitment = { id, teams, rows };
-        }
-        break;
-      }
       case 673: {
         const rows = list(r, r.i16(), readBoss);
         r.end();
@@ -587,32 +449,6 @@ export class RoleRecords {
         }
         break;
       }
-      case 121: {
-        const rows = list(r, r.i16(), () => ({
-          id: r.i32(), name: plainText(r.string()), mapId: r.i16(),
-          x: r.i16(), y: r.i16(), location: plainText(r.string()),
-        }));
-        r.end();
-        data.available = rows.filter(row => row.location);
-        break;
-      }
-      case 122:
-      case 123: {
-        // 日常和帮会任务字段相同，只有日常列表带压缩块。两份推送互不覆盖。
-        const rows = list(r, r.i16(), readRoutine);
-        r.end();
-        data[command === 122 ? 'routines' : 'guildRoutines'] = rows;
-        break;
-      }
-      case 662: {
-        const tab = r.i16();
-        r.i32();
-        const rows = list(r, r.i16(), readGuildTask);
-        r.end();
-        data.guildTasks[tab] = rows;
-        s.emit('records', { command, tab });
-        return;
-      }
       case 290: {
         const rows = list(r, r.i16(), () => ({
           id: r.i16(), x: r.i16(), y: r.i16(), type: r.i16(), state: r.i16(),
@@ -639,36 +475,6 @@ export class RoleRecords {
         if (row) {
           row.detail = detail;
           s.emit('daily-result', '查询地图 ' + row.id);
-        }
-        break;
-      }
-      case 61: {
-        const rows = list(r, r.i16(), readTask);
-        r.end();
-        data.tasks = rows;
-        break;
-      }
-      case 62: {
-        const task = readTask(r);
-        r.end();
-        taskId = task.id;
-        replaceById(data.tasks, task);
-        break;
-      }
-      case 63: {
-        const id = r.string();
-        taskId = id;
-        data.tasks = data.tasks.filter(row => row.id !== id);
-        break;
-      }
-      case 39: {
-        const id = r.string();
-        const task = data.tasks.find(row => row.id === id);
-        const progress = list(r, r.i32(), () => ({ text: plainText(r.string()), status: r.i32() }));
-        r.end();
-        taskId = id;
-        if (task) {
-          task.progress = progress;
         }
         break;
       }
@@ -707,8 +513,10 @@ export class RoleRecords {
         }
         break;
       }
+      default:
+        return; // 未接入的玩法消息不触发网页推送。
     }
-    s.emit('records', { command, taskId });
+    s.emit('records', { command });
   }
 
   checkAction(roleId) {
@@ -892,18 +700,8 @@ export class RoleRecords {
     }
   }
 
-  task({ roleId, action, tab }) {
-    if (action === 'available' || action === 'routines') {
-      // 可接 NPC 和日常任务只有主动打开面板才保证收到列表。
-      const code = action === 'available' ? 121 : 122;
-      const packet = [46, new Writer().i32(804).i32(code).i32(0).i32(0)];
-      return this.perform(code === 121 ? '查询可接任务' : '查询日常任务', roleId, packet, e => e.command === code);
-    }
-    if (action === 'guild' && [0, 1, 2, 3].includes(tab)) {
-      const packet = [46, new Writer().i32(238).i32(0).i32(0).i32(tab)];
-      return this.perform('查询帮会任务', roleId, packet, e => e.command === 662 && e.tab === tab);
-    }
-    throw new Error('任务状态已变化或不支持此操作');
+  task(input) {
+    return queryTasks(this, input);
   }
 
   energy({ roleId, action, amount, income }) {
@@ -945,30 +743,7 @@ export class RoleRecords {
   }
 
   raid(input) {
-    const { roleId, action, id } = input;
-    if (!['progress', 'list', 'teams', 'players'].includes(action)) {
-      return raidAction(this, input);
-    }
-    if (action === 'progress') {
-      const packet = [46, new Writer().i32(299).i32(1).i32(0).i32(0)];
-      return this.perform('查询副本进度', roleId, packet, event => event.command === 277);
-    }
-    if (action === 'list') {
-      // 官方招募面板的副本目录缓存五分钟，不影响按副本查询报名情况。
-      if (this.data.raids && Date.now() < this.raidRefreshAt) {
-        this.checkAction(roleId);
-        return { cached: true };
-      }
-      const packet = [46, new Writer().i32(655).i32(0).i32(0).i32(0)];
-      return this.perform('读取副本目录', roleId, packet, event => event.command === 674);
-    }
-    if (!['teams', 'players'].includes(action) || !this.data.raids?.some(row => row.id === id)) {
-      throw new Error('请从当前副本目录中选择副本');
-    }
-    const teams = action === 'teams';
-    const packet = [181, new Writer().i32(teams ? 657 : 656).string(id).string('').string('')];
-    return this.perform(teams ? '查询招募队伍' : '查询报名玩家', roleId, packet, event =>
-      event.command === (teams ? 676 : 675) && this.data.recruitment?.id === id);
+    return raidAction(this, input);
   }
 
   mount({ roleId, action, id, enable, confirmBind }) {
