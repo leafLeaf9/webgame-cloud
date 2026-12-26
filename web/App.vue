@@ -365,11 +365,20 @@ onUnmounted(() => {
       <nav class="tool-menu" aria-label="工作台菜单">
         <button v-for="[key, label] in panels" :key="key" :aria-pressed="panel === key" @click="openPanel(key)">
           {{ label }}<b v-if="key === 'inbox' && unread">{{ unread }}</b>
+          <b v-if="key === 'raids' && (records.raid?.entry || records.raid?.active || records.raid?.bonus)">
+            {{ records.raid.entry ? '入场' : records.raid.bonus ? '结算' : '进行中' }}
+          </b>
           <b v-if="key === 'group' && (records.invitation || records.requests?.length)">待处理</b>
           <b v-if="key === 'energy' && records.energy?.running">运行中</b>
           <b v-if="key === 'batch' && state.batchRunning">运行中</b>
         </button>
       </nav>
+      <div v-if="state.daily?.route" class="operation-row">
+        <strong>日常 {{ state.daily.route.done }}/{{ state.daily.route.total }} · {{ state.daily.route.title }}
+          · {{ state.daily.route.stop || state.daily.route.step }}</strong>
+        <button class="button secondary" :disabled="!!state.daily.route.stop"
+          @click="api('/task/stop', {}).catch(e => error = e.message)">停止任务</button>
+      </div>
       <div v-if="state.daily?.collect" class="operation-row">
         <strong>
           {{ state.daily.collect.name }} · 已结束 {{ state.daily.collect.done }}/{{ state.daily.collect.total }} 次
@@ -513,10 +522,12 @@ onUnmounted(() => {
           <Character v-if="['character', 'pets', 'skills'].includes(panel)" :api="api"
             :panel="panel" :data="records" :state="state" />
           <Explore v-if="['routines', 'available', 'resources', 'world'].includes(panel)" :key="panel"
-            :api="api" :state="state" :panel="panel" :data="records" @locate="locateMap" />
+            :api="api" :state="state" :panel="panel" :data="records" @locate="locateMap"
+            @dialog="openPanel('npcs')" />
           <Adventures v-if="['mounts', 'raids', 'energy'].includes(panel)" :key="panel"
-            :api="api" :state="state" :panel="panel" :data="records" />
-          <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo" />
+            :api="api" :state="state" :panel="panel" :data="records" @dialog="openPanel('npcs')" />
+          <Records :api="api" :state="state" :panel="panel" :data="records" @write="writeTo"
+            @raid="openPanel('raids')" />
           <div v-show="['inventory', 'mail'].includes(panel)" class="content-grid">
             <section v-show="panel === 'inventory'" id="inventory" class="card inventory-card">
               <div class="section-title">

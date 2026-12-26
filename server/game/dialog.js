@@ -19,14 +19,23 @@ export function readDialog(command, r) {
   const npcId = r.i32();
   const dialog = { npcId, options: [] };
   const text = () => plainText(r.string());
-  if (command === 105) {
-    r.string();
+  if (command === 105 || command === 92) {
+    dialog.title = text();
     dialog.text = text();
     dialog.tag = r.string();
     const count = r.i32();
-    dialog.taskId = r.string();
+    dialog.taskId = command === 105 ? r.string() : '';
     for (let i = 0; i < count; i++) {
       dialog.options.push({ title: text(), value: r.string() });
+    }
+    if (command === 92) {
+      // S92 只在确认时回传第一个选项，商城购买另走专用界面。
+      if (dialog.options[0]?.value === 'purchase') {
+        dialog.warning = '购买请在游戏内操作';
+        dialog.options = [];
+      } else {
+        dialog.options = dialog.options.slice(0, 1);
+      }
     }
   } else if (command === 31) {
     r.string();

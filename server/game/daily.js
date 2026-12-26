@@ -206,6 +206,13 @@ export class DailyActions {
         state.destinations = readDestinations(r);
         s.emit('daily-result', '读取传送点');
         break;
+      case 166: {
+        // 读条结束不代表抵达，必须等服务器返回角色落点。
+        if (state.pending === '飞行' && r.i32() === 2) {
+          s.emit('daily-result', '取消飞行');
+        }
+        break;
+      }
       case 167: {
         // 官方进度面板也用于祈福等活动，只有 0、1、2 属于地图传送。
         const status = r.i32();
@@ -229,7 +236,13 @@ export class DailyActions {
         s.records.data.npcs = [];
         s.records.data.dialog = null;
         s.records.data.gathering = null;
-        s.emit('records');
+        // 入场对话可能直接切图，不会再下发原 NPC 的对话框。
+        const raid = s.records.data.raid;
+        raid.entry = null;
+        raid.tower = null;
+        raid.levels = null;
+        raid.auto = null;
+        s.emit('records', { command });
         state.canCancel = false;
         break;
       }
@@ -264,6 +277,12 @@ export class DailyActions {
       if (action === '领取活跃奖励') {
         const index = state.liveness.gifts.findIndex(item => item.id === value);
         return result === '活跃度更新' && state.liveness.states[index] === 2;
+      }
+      if (action === '飞行') {
+        if (result === '取消飞行') {
+          throw new Error('飞行已取消');
+        }
+        return result === '到达';
       }
       if (action !== '传送') {
         return result === action;
@@ -467,6 +486,10 @@ export class DailyActions {
 
   refreshMaps() {
     return this.#request('读取传送点', 171);
+  }
+
+  fly(x, y) {
+    return this.#request('飞行', 169, 0, x, y);
   }
 
   teleport(id) {

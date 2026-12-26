@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { money } from './money.js';
 
 const props = defineProps(['api', 'state', 'panel', 'data']);
-const emit = defineEmits(['write']);
+const emit = defineEmits(['write', 'raid']);
 const names = {
   activities: '活动一览', tasks: '已接任务', friends: '好友', inbox: '收件箱',
   bosses: '首领刷新', npcs: '当前地图 NPC', group: '我的队伍',
@@ -69,7 +69,10 @@ async function operate(path, body) {
   loading.value = true;
   error.value = '';
   try {
-    await props.api(path, { ...body, roleId: props.state.selectedRole.id });
+    const result = await props.api(path, { ...body, roleId: props.state.selectedRole.id });
+    if (current === version && [235, 680, 763, 790].includes(result.command)) {
+      emit('raid');
+    }
   } catch (e) {
     if (current === version) {
       error.value = e.message;

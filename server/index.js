@@ -168,6 +168,12 @@ export function createApplication({
     session.records.stopGather();
     res.json({ ok: true });
   });
+  app.post('/api/task/run', safe(async (req, res) => res.json(await session.records.runRoute(req.body))));
+  app.post('/api/task/stop', (req, res) => {
+    session.records.stopRoute();
+    res.json({ ok: true });
+  });
+  app.post('/api/task', safe(async (req, res) => res.json(await session.records.task(req.body))));
   app.post('/api/npc/talk', safe(async (req, res) => res.json(await session.records.talk(req.body))));
   app.post('/api/npc/respond', safe(async (req, res) => res.json(await session.records.respond(req.body))));
   app.post('/api/mount', safe(async (req, res) => res.json(await session.records.mount(req.body))));

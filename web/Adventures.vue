@@ -1,5 +1,8 @@
 <script setup>
 import { computed, ref } from 'vue';
+import RaidRun from './RaidRun.vue';
+
+const emit = defineEmits(['dialog']);
 
 const props = defineProps(['api', 'state', 'data', 'panel']);
 const mounts = computed(() => props.panel === 'mounts');
@@ -129,10 +132,11 @@ function toggle(row, action) {
       </template>
     </template>
     <template v-else>
+      <RaidRun :data="data" :state="state" :api="api" :busy="!!busy" @error="error = $event" @dialog="emit('dialog')" />
       <div v-if="data.progress" class="entries">
         <strong>我的进度</strong>
         <span v-if="!data.progress.length">暂无进度</span>
-        <span v-for="(item, i) in data.progress" :key="i" class="tag">{{ item.name }} · {{ item.progress }}</span>
+        <span v-for="(item, i) in data.progress" :key="i" class="tag">{{ item.name }} · 编号 {{ item.progress }}</span>
       </div>
       <article v-if="current">
         <strong>{{ current.name }} · {{ result.teams ? '招募队伍' : '报名玩家' }} ({{ result.rows.length }})</strong>

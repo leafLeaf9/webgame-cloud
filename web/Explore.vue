@@ -2,7 +2,13 @@
 import { computed, ref, watch } from 'vue';
 
 const props = defineProps(['api', 'panel', 'data', 'state']);
-const emit = defineEmits(['locate']);
+const emit = defineEmits(['locate', 'dialog']);
+const checked = ref([]);
+const fly = ref(false);
+const accept = ref(true);
+const submit = ref(false);
+const tab = ref(null);
+const guildTabs = ['普通', '重要', '绝密', '声望'];
 const titles = { routines: '日常任务', available: '可接任务 NPC', resources: '当前地图采集点', world: '世界地图' };
 const word = ref('');
 const count = ref(1);
@@ -16,13 +22,16 @@ const routines = computed(() => props.panel === 'routines');
 const busy = computed(() => props.state.state !== 'online' || props.state.batchRunning || props.state.busy
   || props.state.daily?.pending || loading.value);
 const categories = computed(() => {
-  const daily = props.data.routines || [];
-  const guild = props.data.guildRoutines || [];
+  const daily = (props.data.routines || []).map(row => ({ ...row, source: 'routines' }));
+  const guild = (props.data.guildRoutines || []).map(row => ({ ...row, source: 'guildRoutines' }));
+  const tasks = tab.value === null ? guild : (props.data.guildTasks?.[tab.value] || [])
+    .map(row => ({ ...row, source: 'guild', tab: tab.value }));
   return {
     全部: [...daily, ...guild],
+    常用: daily.filter(row => /挑战|家园建设|五百万经验|连登的奖励|五百两银票|修为的奖励|兑换破碎|师徒同心/.test(row.title)),
     单人: daily.filter(row => !row.team),
     多人: daily.filter(row => row.team),
-    帮会: guild,
+    帮会: tasks,
   };
 });
 const maps = computed(() => {
@@ -68,8 +77,55 @@ const rows = computed(() => {
 const active = computed(() => rows.value.find(row => row.id === selected.value));
 watch(() => props.state.state, () => {
   selected.value = null;
+  checked.value = [];
   error.value = '';
 });
+
+function target(row) {
+  return { source: row.source || 'available', id: row.id, npcId: row.npcId ?? row.id, tab: row.tab };
+}
+
+async function refresh(index = null) {
+  loading.value = true;
+  error.value = '';
+  tab.value = index;
+  try {
+    const action = index === null ? props.panel : 'guild';
+    await props.api('/task', { roleId: props.state.selectedRole.id, action, tab: index });
+  } catch (e) {
+    error.value = e.message;
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function execute(row) {
+  const rows = row ? [target(row)] : checked.value.slice();
+  const hints = ['按勾选顺序执行 ' + rows.length + ' 项，可能消耗传送资源。'];
+  if (fly.value) {
+    hints.push('允许在同一地图飞往 NPC，可能消耗飞行道具。');
+  }
+  if (routines.value && submit.value) {
+    hints.push('交付可能扣除任务材料。选奖、装备上交和费用提示需手动处理。');
+  }
+  if (!confirm(hints.join('\n'))) {
+    return;
+  }
+  error.value = '';
+  loading.value = true;
+  try {
+    const result = await props.api('/task/run', {
+      roleId: props.state.selectedRole.id, rows, fly: fly.value, accept: accept.value, submit: submit.value,
+    });
+    if (result.dialog) {
+      emit('dialog');
+    }
+  } catch (e) {
+    error.value = e.message;
+  } finally {
+    loading.value = false;
+  }
+}
 
 async function gather(row) {
   if (!Number.isSafeInteger(count.value) || count.value < 1) {
@@ -121,6 +177,8 @@ async function queryMap(row) {
       <button v-if="world" class="button secondary" :disabled="busy" @click="queryMap()">
         {{ loading ? '查询中…' : '读取世界地图' }}
       </button>
+      <button v-else-if="routines || panel === 'available'" class="button secondary" :disabled="busy"
+        @click="refresh(category === '帮会' ? tab : null)">刷新列表</button>
       <span v-else class="tag">{{ state.daily?.map?.name }}</span>
     </div>
     <div class="operation-row">
@@ -132,6 +190,22 @@ async function queryMap(row) {
         {{ key }} · {{ group.filter(row => !done(row)).length }}/{{ group.length }}
       </button>
       <span class="muted">未完成 / 总数</span>
+    </div>
+    <div v-if="routines && category === '帮会'" class="tool-menu">
+      <button v-for="i in [3, 0, 1, 2]" :key="i" :disabled="busy" :aria-pressed="tab === i"
+        @click="refresh(i)">{{ guildTabs[i] }}任务</button>
+    </div>
+    <div v-if="routines || panel === 'available'" class="operation-row">
+      <label class="check"><input type="checkbox" v-model="fly" />同图飞行</label>
+      <template v-if="routines">
+        <label class="check"><input type="checkbox" v-model="accept" />接取</label>
+        <label class="check"><input type="checkbox" v-model="submit" />交付</label>
+        <button class="button primary" :disabled="busy || !checked.length || !(accept || submit)" @click="execute()">
+          执行所选 ({{ checked.length }})
+        </button>
+        <button class="text-button" :disabled="busy" @click="checked = []">清空</button>
+      </template>
+      <button v-if="data.dialog" class="text-button" @click="emit('dialog')">查看当前对话</button>
     </div>
     <div v-if="panel === 'resources'" class="operation-row">
       <label>采集次数 <input v-model.number="count" type="number" min="1" step="1" :disabled="busy" /></label>
@@ -161,13 +235,25 @@ async function queryMap(row) {
     </template>
     <div v-else class="tiles">
       <article v-for="(row, i) in rows" :key="i" :class="{ done: done(row) }">
-        <strong>{{ row.title || row.name }}</strong>
+        <label v-if="routines" class="check">
+          <input type="checkbox" v-model="checked" :value="target(row)" :disabled="busy || done(row)" />
+          <strong>{{ row.title }}</strong>
+        </label>
+        <strong v-else>{{ row.name }}</strong>
         <small v-if="routines">{{ row.level }} · {{ row.team ? '多人' : '单人' }} · {{ row.finished }}/{{ row.count }}
           <b v-if="done(row)">已完成</b>
         </small>
         <small v-if="row.npc">{{ row.npc }}</small>
+        <details v-if="row.source === 'guild'">
+          <summary>条件及奖励</summary>
+          <div>等级 {{ row.requiredLevel }} · 声望 {{ row.requiredRep }} · 资金 {{ row.requiredMoney || 0 }}</div>
+          <div>消耗声望 {{ row.costRep }} · 奖励声望 {{ row.reputation }} · 活跃 {{ row.activity }}</div>
+          <div>经验 {{ row.exp || 0 }} · 货币 {{ row.coin || 0 }}</div>
+          <div v-for="item in row.rewards" :title="item.description">{{ item.name }} × {{ item.count }}</div>
+        </details>
+        <button v-if="panel === 'available'" class="text-button" :disabled="busy" @click="execute(row)">前往交谈</button>
         <button v-if="row.mapId" class="text-button" :disabled="busy" @click="emit('locate', row.mapId)">
-          传送 · {{ row.location }} ({{ row.x }}, {{ row.y }})
+          传送 · {{ row.location || row.mapId }} ({{ row.x }}, {{ row.y }})
         </button>
         <small v-else>{{ row.description }} ({{ row.x }}, {{ row.y }})</small>
         <div v-if="panel === 'resources'" class="tool-menu">

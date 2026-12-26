@@ -510,6 +510,7 @@ export class GameSession extends EventEmitter {
       case 79:
       case 80:
       case 81:
+      case 92:
       case 93:
       case 105:
       case 107:
@@ -537,6 +538,18 @@ export class GameSession extends EventEmitter {
       case 587:
       case 588:
       case 589:
+      case 235:
+      case 236:
+      case 237:
+      case 678:
+      case 679:
+      case 680:
+      case 735:
+      case 763:
+      case 764:
+      case 790:
+      case 792:
+      case 662:
       case 674:
       case 675:
       case 676:
@@ -548,6 +561,7 @@ export class GameSession extends EventEmitter {
         break;
       case 22:
       case 85:
+      case 166:
       case 167:
       case 168:
       case 240:
@@ -662,6 +676,7 @@ export class GameSession extends EventEmitter {
       }
       case 42: {
         this.inBattle = true;
+        this.records.stopRoute('已进入战斗');
         this.records.stopGather();
         this.records.data.dialog = null;
         const type = r.i16();

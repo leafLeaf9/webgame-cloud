@@ -1,8 +1,16 @@
 import { inflateSync } from 'node:zlib';
 import { Reader, Writer } from './codec.js';
 import { plainText } from './parsers.js';
+import { receiveRaid, raidAction } from './raid.js';
+import { runRoutines } from './routines.js';
 import { dialogCommand, readDialog } from './dialog.js';
 import { readCharacter, readMount, readPet, readSkill, updateProperties } from './character.js';
+
+// NPC 对话可能继续弹窗，也可能直接进入战斗、切换场景或打开副本面板。
+function dialogReply(command, dialog, npcId) {
+  return [42, 85, 235, 680, 763, 790].includes(command) ||
+    ([29, 30, 31, 92, 105].includes(command) && dialog?.npcId === npcId);
+}
 
 // 入场坐标是像素，NPC 使用交错路点。地图传送后仍需核对实际落点。
 function nearby(map, npc) {
@@ -56,6 +64,32 @@ function readRoutine(r) {
   const finished = r.i16();
   r.i16(); // 官方面板的显示标记
   return { id, team, title, level, location, npc, npcId, mapId, x, y, count, finished };
+}
+
+// 帮会任务面板 S662 比日常简表 S123 多了接取条件、声望消耗和奖励明细。
+function readGuildTask(r) {
+  const row = {
+    id: r.string(), title: plainText(r.string()), level: r.string(), location: plainText(r.string()),
+    npc: plainText(r.string()), npcId: r.i32(), mapId: r.i32(), x: r.i16(), y: r.i16(),
+    count: r.i16(), finished: r.i16(),
+  };
+  r.i16();
+  row.exp = plainText(r.string());
+  row.coin = plainText(r.string());
+  row.reputation = r.i32();
+  row.activity = r.i32();
+  row.rewards = list(r, r.i16(), () => {
+    r.i32();
+    const count = r.i32();
+    const name = plainText(r.string());
+    r.string();
+    return { count, name, description: plainText(r.string()) };
+  });
+  row.requiredLevel = r.i32();
+  row.requiredRep = r.i32();
+  row.requiredMoney = plainText(r.string());
+  row.costRep = r.i32();
+  return row;
 }
 
 function readTaskReward(r) {
@@ -220,8 +254,9 @@ function emptyRecords() {
     dialog: null, group: [], requests: [], invitation: null, groupMode: 0, gathering: null,
     friends: [], tasks: [], routines: [], activities: null, letters: [], npcs: [], bosses: null,
     energy: { running: false, template: null },
+    raid: { entry: null, active: null, bonus: null, levels: null, auto: null, tower: null },
     mounts: [], collection: null, raids: null, progress: null, recruitment: null,
-    character: null, pets: [], skillVersion: 0, guildRoutines: [], available: [], world: [],
+    character: null, pets: [], skillVersion: 0, guildRoutines: [], guildTasks: {}, available: [], world: [],
   };
 }
 
@@ -229,6 +264,7 @@ export class RoleRecords {
   data = emptyRecords();
   skills = [];
   dialogVersion = 0;
+  raidVersion = 0;
 
   constructor(session) {
     this.session = session;
@@ -366,6 +402,7 @@ export class RoleRecords {
       case 29:
       case 30:
       case 31:
+      case 92:
       case 105: {
         const dialog = readDialog(command, r);
         data.dialog = { ...dialog, version: ++this.dialogVersion };
@@ -376,6 +413,9 @@ export class RoleRecords {
         r.i32();
         const group = list(r, r.i32(), readMember);
         r.end();
+        if (group.map(row => row.id).join() !== data.group.map(row => row.id).join()) {
+          this.stopRoute('队伍成员发生变化');
+        }
         data.group = group;
         data.invitation = null;
         data.requests = data.requests.filter(row => !group.some(member => member.id === row.id));
@@ -394,6 +434,7 @@ export class RoleRecords {
         break;
       }
       case 70:
+        this.stopRoute('已离队');
         data.group = [];
         data.requests = [];
         data.invitation = null;
@@ -437,6 +478,18 @@ export class RoleRecords {
         data.gathering = gathering;
         break;
       }
+      case 235:
+      case 236:
+      case 237:
+      case 678:
+      case 679:
+      case 680:
+      case 735:
+      case 763:
+      case 764:
+      case 790:
+      case 792:
+        return receiveRaid(this, command, r);
       case 277: {
         const rows = list(r, r.i32(), () => {
           const id = r.string();
@@ -550,6 +603,15 @@ export class RoleRecords {
         r.end();
         data[command === 122 ? 'routines' : 'guildRoutines'] = rows;
         break;
+      }
+      case 662: {
+        const tab = r.i16();
+        r.i32();
+        const rows = list(r, r.i16(), readGuildTask);
+        r.end();
+        data.guildTasks[tab] = rows;
+        s.emit('records', { command, tab });
+        return;
       }
       case 290: {
         const rows = list(r, r.i16(), () => ({
@@ -675,9 +737,9 @@ export class RoleRecords {
         s.emit('records');
       }
       s.send(...packet);
-      await reply.promise;
+      const result = await reply.promise;
       s.log('success', action + '已收到服务器更新', 'daily');
-      return { ok: true };
+      return { ok: true, command: result.command };
     } catch (error) {
       s.log('warn', action + '未确认：' + error.message, 'daily');
       throw error;
@@ -803,7 +865,7 @@ export class RoleRecords {
       throw new Error('请由队长发起对话');
     }
     return this.perform('交谈', roleId, [22, new Writer().i32(npcId)], ({ command }) =>
-      command === 42 || ([29, 30, 31, 105].includes(command) && this.data.dialog?.npcId === npcId));
+      dialogReply(command, this.data.dialog, npcId));
   }
 
   respond(input) {
@@ -813,11 +875,35 @@ export class RoleRecords {
     }
     const packet = dialogCommand(dialog, input);
     return this.perform(dialog.label || '选择对话', input.roleId, packet, ({ command, taskId }) => {
-      if ([29, 30, 31, 105].includes(command)) {
-        return this.data.dialog?.npcId === dialog.npcId;
-      }
-      return command === 42 || (taskId !== undefined && taskId === dialog.taskId);
+      return dialogReply(command, this.data.dialog, dialog.npcId) || (taskId !== undefined && taskId === dialog.taskId);
     }, true);
+  }
+
+  runRoute(input) {
+    this.checkAction(input.roleId);
+    return runRoutines(this.session, input, nearby);
+  }
+
+  stopRoute(reason = '已手动停止') {
+    const route = this.session.daily.state.route;
+    if (route && !route.stop) {
+      route.stop = reason;
+      this.session.update();
+    }
+  }
+
+  task({ roleId, action, tab }) {
+    if (action === 'available' || action === 'routines') {
+      // 可接 NPC 和日常任务只有主动打开面板才保证收到列表。
+      const code = action === 'available' ? 121 : 122;
+      const packet = [46, new Writer().i32(804).i32(code).i32(0).i32(0)];
+      return this.perform(code === 121 ? '查询可接任务' : '查询日常任务', roleId, packet, e => e.command === code);
+    }
+    if (action === 'guild' && [0, 1, 2, 3].includes(tab)) {
+      const packet = [46, new Writer().i32(238).i32(0).i32(0).i32(tab)];
+      return this.perform('查询帮会任务', roleId, packet, e => e.command === 662 && e.tab === tab);
+    }
+    throw new Error('任务状态已变化或不支持此操作');
   }
 
   energy({ roleId, action, amount, income }) {
@@ -858,7 +944,11 @@ export class RoleRecords {
     return this.perform('开始活力挂机', roleId, packet(1), e => e.command === 587 && state.running);
   }
 
-  raid({ roleId, action, id }) {
+  raid(input) {
+    const { roleId, action, id } = input;
+    if (!['progress', 'list', 'teams', 'players'].includes(action)) {
+      return raidAction(this, input);
+    }
     if (action === 'progress') {
       const packet = [46, new Writer().i32(299).i32(1).i32(0).i32(0)];
       return this.perform('查询副本进度', roleId, packet, event => event.command === 277);
