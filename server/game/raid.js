@@ -80,11 +80,12 @@ export function receiveRaid(records, command, r) {
     case 277: {
       const rows = list(r, r.i32(), () => {
         const id = r.string();
-        r.string(); // 副本实例编号
-        return { id, name: plainText(r.string()), progress: r.i32() };
+        const instance = r.string();
+        return { id, instance, name: plainText(r.string()), progress: r.i32() };
       });
       r.end();
       data.progress = rows;
+      data.raidTeam.match = null;
       break;
     }
     case 674: {
@@ -100,16 +101,14 @@ export function receiveRaid(records, command, r) {
       const id = r.string();
       const teams = command === 676;
       const rows = list(r, r.i32(), () => {
-        if (teams) {
-          r.string(); // 队伍编号
-        }
-        r.i32();
+        const teamId = teams ? r.string() : null;
+        const id = r.i32();
         const name = plainText(r.string());
         const level = r.i32();
         const detail = plainText(r.string());
         const progress = r.i32();
         const jobs = teams ? r.i32() : null;
-        return { name, level, detail, progress, jobs };
+        return { id, teamId, name, level, detail, progress, jobs };
       });
       r.end();
       if (data.raids?.some(row => row.id === id)) {

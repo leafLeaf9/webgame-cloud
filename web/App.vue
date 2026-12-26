@@ -368,6 +368,7 @@ onUnmounted(() => {
           <b v-if="key === 'raids' && (records.raid?.entry || records.raid?.active || records.raid?.bonus)">
             {{ records.raid.entry ? '入场' : records.raid.bonus ? '结算' : '进行中' }}
           </b>
+          <b v-if="key === 'raids' && (records.raidTeam?.invitation || records.raidTeam?.requests.length)">待处理</b>
           <b v-if="key === 'group' && (records.invitation || records.requests?.length)">待处理</b>
           <b v-if="key === 'energy' && records.energy?.running">运行中</b>
           <b v-if="key === 'batch' && state.batchRunning">运行中</b>

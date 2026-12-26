@@ -70,7 +70,7 @@ async function operate(path, body) {
   error.value = '';
   try {
     const result = await props.api(path, { ...body, roleId: props.state.selectedRole.id });
-    if (current === version && [235, 680, 763, 790].includes(result.command)) {
+    if (current === version && [235, 680, 763, 790].includes(result?.command)) {
       emit('raid');
     }
   } catch (e) {

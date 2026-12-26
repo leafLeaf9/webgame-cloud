@@ -1,6 +1,7 @@
 import { inflateSync } from 'node:zlib';
 import { Reader, Writer } from './codec.js';
 import { plainText } from './parsers.js';
+import { emptyRaidTeam, receiveRaidTeam } from './raid-team.js';
 import { receiveRaid, raidAction } from './raid.js';
 import { runRoutines } from './routines.js';
 import { list, replaceById } from './record-fields.js';
@@ -153,6 +154,7 @@ function emptyRecords() {
     dialog: null, group: [], requests: [], invitation: null, groupMode: 0, gathering: null,
     friends: [], tasks: [], routines: [], activities: null, letters: [], npcs: [], bosses: null,
     energy: { running: false, template: null },
+    raidTeam: emptyRaidTeam(),
     raid: { entry: null, active: null, bonus: null, levels: null, auto: null, tower: null },
     mounts: [], collection: null, raids: null, progress: null, recruitment: null,
     character: null, pets: [], skillVersion: 0, guildRoutines: [], guildTasks: {}, available: [], world: [],
@@ -376,6 +378,13 @@ export class RoleRecords {
         data.gathering = gathering;
         break;
       }
+      case 270:
+      case 271:
+      case 272:
+      case 273:
+      case 274:
+      case 278:
+        return receiveRaidTeam(this, command, r);
       case 235:
       case 277:
       case 674:
@@ -676,14 +685,17 @@ export class RoleRecords {
       dialogReply(command, this.data.dialog, npcId));
   }
 
-  respond(input) {
+  respond(input, expectedCommand) {
     const dialog = this.data.dialog;
     if (!dialog || input.version !== dialog.version) {
       throw new Error('对话已更新，请重新选择');
     }
     const packet = dialogCommand(dialog, input);
     return this.perform(dialog.label || '选择对话', input.roleId, packet, ({ command, taskId }) => {
-      return dialogReply(command, this.data.dialog, dialog.npcId) || (taskId !== undefined && taskId === dialog.taskId);
+      // 手动对话可由进度变化结束。自动接交要等到目标任务实际加入或移出列表。
+      const sameTask = taskId !== undefined && taskId === dialog.taskId;
+      return dialogReply(command, this.data.dialog, dialog.npcId) ||
+        (sameTask && (expectedCommand === undefined || command === expectedCommand));
     }, true);
   }
 

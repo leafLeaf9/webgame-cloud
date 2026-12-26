@@ -7,6 +7,7 @@ const checked = ref([]);
 const fly = ref(false);
 const accept = ref(true);
 const submit = ref(false);
+const repeat = ref(1);
 const tab = ref(null);
 const guildTabs = ['普通', '重要', '绝密', '声望'];
 const titles = { routines: '日常任务', available: '可接任务 NPC', resources: '当前地图采集点', world: '世界地图' };
@@ -101,7 +102,12 @@ async function refresh(index = null) {
 
 async function execute(row) {
   const rows = row ? [target(row)] : checked.value.slice();
-  const hints = ['按勾选顺序执行 ' + rows.length + ' 项，可能消耗传送资源。'];
+  const rounds = routines.value && accept.value && submit.value ? repeat.value : 1;
+  if (!Number.isSafeInteger(rounds) || rounds < 1) {
+    error.value = '执行次数应为正整数';
+    return;
+  }
+  const hints = ['按勾选顺序执行 ' + rows.length + ' 项，每项最多 ' + rounds + ' 次，可能消耗传送资源。'];
   if (fly.value) {
     hints.push('允许在同一地图飞往 NPC，可能消耗飞行道具。');
   }
@@ -116,7 +122,11 @@ async function execute(row) {
   try {
     const result = await props.api('/task/run', {
       roleId: props.state.selectedRole.id, rows, fly: fly.value, accept: accept.value, submit: submit.value,
+      repeat: rounds,
     });
+    if (result.done) {
+      checked.value.splice(0, result.done);
+    }
     if (result.dialog) {
       emit('dialog');
     }
@@ -200,6 +210,9 @@ async function queryMap(row) {
       <template v-if="routines">
         <label class="check"><input type="checkbox" v-model="accept" />接取</label>
         <label class="check"><input type="checkbox" v-model="submit" />交付</label>
+        <label v-if="accept && submit">每项最多
+          <input v-model.number="repeat" class="rounds" type="number" min="1" step="1" :disabled="busy" /> 次
+        </label>
         <button class="button primary" :disabled="busy || !checked.length || !(accept || submit)" @click="execute()">
           执行所选 ({{ checked.length }})
         </button>
@@ -265,6 +278,7 @@ async function queryMap(row) {
 </template>
 
 <style scoped>
+.rounds { max-width: 72px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 5px; margin-top: 8px; }
 .tiles > *, .detail { background: #f5faff; border: 1px solid #c9e0f5; border-radius: 6px; padding: 8px; }
 .tiles > * { display: grid; gap: 3px; color: #1d4674; text-align: left; overflow-wrap: anywhere; }

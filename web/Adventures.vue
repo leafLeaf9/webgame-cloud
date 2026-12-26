@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import RaidRun from './RaidRun.vue';
+import RaidTeam from './RaidTeam.vue';
 
 const emit = defineEmits(['dialog']);
 
@@ -16,28 +17,17 @@ const unit = computed(() => {
 });
 const loading = ref(false);
 const error = ref('');
-const word = ref('');
+const teamPanel = ref(false);
 const busy = computed(() => loading.value || props.state.state !== 'online' || props.state.busy ||
   props.state.batchRunning || props.state.daily?.pending || props.state.daily?.queue);
 const collection = computed(() => props.data.collection);
-const raids = computed(() => props.data.raids || []);
-const result = computed(() => props.data.recruitment);
-const current = computed(() => raids.value.find(row => row.id === result.value?.id));
-
-function jobs(mask) {
-  if (!mask || mask === 15) {
-    return '不限';
-  }
-  return ['侠客', '刺客', '术士', '修真'].filter((_, i) => mask & (1 << i)).join('、');
-}
-
-async function query(action, options = {}) {
+async function query(action, options = {}, path) {
   loading.value = true;
   error.value = '';
   try {
     const roleId = props.state.selectedRole.id;
     const url = { mounts: '/mount', raids: '/raid', energy: '/energy' }[props.panel];
-    await props.api(url, { roleId, action, ...options });
+    await props.api(path || url, { roleId, action, ...options });
   } catch (e) {
     error.value = e.message;
   } finally {
@@ -71,8 +61,10 @@ function toggle(row, action) {
         :disabled="busy || energy?.running || energy?.enabled === false">查询活力</button>
       <button v-else-if="mounts" class="button secondary" :disabled="busy" @click="query('collection')">查询宝鉴</button>
       <div v-else class="tool-menu">
-        <button :disabled="busy" @click="query('progress')">我的进度</button>
-        <button :disabled="busy" @click="query('list')">招募目录</button>
+        <button :aria-pressed="!teamPanel" @click="teamPanel = false">副本入口</button>
+        <button :aria-pressed="teamPanel" @click="teamPanel = true">团队与招募
+          <b v-if="data.raidTeam?.invitation || data.raidTeam?.requests.length">待处理</b>
+        </button>
       </div>
     </div>
     <p v-if="error" class="inline-warning" role="alert">{{ error }}</p>
@@ -132,37 +124,9 @@ function toggle(row, action) {
       </template>
     </template>
     <template v-else>
-      <RaidRun :data="data" :state="state" :api="api" :busy="!!busy" @error="error = $event" @dialog="emit('dialog')" />
-      <div v-if="data.progress" class="entries">
-        <strong>我的进度</strong>
-        <span v-if="!data.progress.length">暂无进度</span>
-        <span v-for="(item, i) in data.progress" :key="i" class="tag">{{ item.name }} · 编号 {{ item.progress }}</span>
-      </div>
-      <article v-if="current">
-        <strong>{{ current.name }} · {{ result.teams ? '招募队伍' : '报名玩家' }} ({{ result.rows.length }})</strong>
-        <div v-for="(row, i) in result.rows" :key="i">
-          {{ row.name }} Lv.{{ row.level }} · {{ row.detail }} · 进度 {{ row.progress }}
-          <span v-if="result.teams"> · 需求 {{ jobs(row.jobs) }}</span>
-        </div>
-      </article>
-      <div class="operation-row">
-        <input v-if="data.raids" v-model.trim="word" type="search" placeholder="搜索副本" />
-        <span class="muted">{{ data.raids ? '目录缓存 5 分钟，点击队伍或玩家查询最新名单' : '点击招募目录查看副本' }}</span>
-      </div>
-      <div v-if="data.raids" class="table-scroll">
-        <table>
-          <thead><tr><th>副本</th><th>人数</th><th>查询</th></tr></thead>
-          <tbody>
-            <tr v-for="item in raids.filter(row => row.name.includes(word))" :key="item.id">
-              <td>{{ item.name }}</td><td>{{ item.players }}</td>
-              <td><div class="tool-menu">
-                <button :disabled="busy" @click="query('teams', { id: item.id })">队伍</button>
-                <button :disabled="busy" @click="query('players', { id: item.id })">玩家</button>
-              </div></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <RaidTeam v-if="teamPanel" :data="data" :state="state" :query="query" :busy="!!busy" />
+      <RaidRun v-else :data="data" :state="state" :api="api" :busy="!!busy"
+        @error="error = $event" @dialog="emit('dialog')" />
     </template>
   </section>
 </template>
